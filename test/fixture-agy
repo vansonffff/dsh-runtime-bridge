@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+import { createInterface } from 'node:readline'
+if (process.argv[2] === 'models') {
+  console.log('fixture-high\tFixture High\nfixture-low\tFixture Low')
+  process.exit(0)
+}
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc:'2.0', ...msg }) + '\n')
+const id = 'fixture-native'
+let model = 'high'
+let promptId
+const option = () => ({id:'thought_level',name:'Effort',type:'select',currentValue:model,
+  options:['high','low'].map(value=>({name:value,value}))})
+const family = {id:'model',name:'Model',type:'select',currentValue:'fixture',options:[{name:'Fixture',value:'fixture'}]}
+const text = value => send({method:'session/update',params:{sessionId:id,update:{
+  sessionUpdate:'agent_message_chunk',content:{type:'text',text:value},
+}}})
+createInterface({input:process.stdin}).on('line', line => {
+  const req = JSON.parse(line)
+  const reply = result => send({id:req.id,result})
+  switch (req.method) {
+    case 'initialize': return reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}})
+    case 'session/new': return reply({sessionId:id,configOptions:[family,option()]})
+    case 'session/resume':
+      if (req.params.sessionId !== id) return send({id:req.id,error:{code:-32002,message:'Session not found'}})
+      return reply({configOptions:[family,option()]})
+    case 'session/set_config_option':
+      if (req.params.configId === 'thought_level') model = req.params.value
+      return reply({configOptions:[family,option()]})
+    case 'session/prompt':
+      promptId = req.id
+      if (req.params.prompt[0].text === 'wait') return
+      return send({id:101,method:'session/request_permission',params:{sessionId:id,
+        toolCall:{toolCallId:'test-tool',title:'Test action'},options:[{optionId:'once',kind:'allow_once',name:'Once'}]}})
+    case 'session/cancel':
+      return send({id:promptId,result:{stopReason:'cancelled'}})
+    default:
+      if (req.id === 101 && req.result) {
+        text(model + '/' + req.result.outcome.outcome)
+        return send({id:promptId,result:{stopReason:'end_turn'}})
+      }
+  }
+})
