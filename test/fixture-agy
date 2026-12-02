@@ -28,7 +28,10 @@ createInterface({input:process.stdin}).on('line', line => {
       return reply({configOptions:[family,option()]})
     case 'session/prompt':
       promptId = req.id
-      if (req.params.prompt[0].text === 'wait') return
+      if (!req.params.prompt[0]?.text.includes('AGENTS.md') || req.params.prompt.length < 2) {
+        return send({id:req.id,error:{code:-32602,message:'Missing project guidance or task'}})
+      }
+      if (req.params.prompt[1].text === 'wait') return
       return send({id:101,method:'session/request_permission',params:{sessionId:id,
         toolCall:{toolCallId:'test-tool',title:'Test action'},options:[{optionId:'once',kind:'allow_once',name:'Once'}]}})
     case 'session/cancel':

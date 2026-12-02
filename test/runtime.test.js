@@ -21,7 +21,9 @@ test('会话绑定、恢复、模型切换、项目隔离与重复投递', async
     async select(model) { this.model = model },
     async request(method, {prompt}) {
       assert.equal(method,'session/prompt')
-      calls.push(['send',this.id,this.model,prompt[0].text])
+      assert.match(prompt[0].text, /AGENTS\.md/)
+      assert.match(prompt[0].text, /记忆/)
+      calls.push(['send',this.id,this.model,prompt[1].text])
       this.turn.update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'OK'}})
       return {stopReason:'end_turn'}
     },
@@ -43,6 +45,7 @@ test('会话绑定、恢复、模型切换、项目隔离与重复投递', async
     ['new','native-1'],['send','native-1'],['send','native-1'],['resume','native-1'],['send','native-1'],
     ['new','native-2'],['send','native-2'],
   ])
+  assert.deepEqual(calls.filter(row => row[0] === 'send').map(row => row[3]), ['one','two','three','four'])
   assert.equal(calls[2][2],'model-b')
   runtime.close()
 })

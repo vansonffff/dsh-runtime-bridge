@@ -1,6 +1,6 @@
 {
   "name": "dsh-runtime-bridge",
-  "version": "0.1.0-dev.2",
+  "version": "0.1.0-dev.3",
   "description": "在 DSH 原生对话中使用 Antigravity CLI",
   "type": "module",
   "license": "UNLICENSED",
