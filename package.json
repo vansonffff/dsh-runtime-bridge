@@ -1,6 +1,6 @@
 {
   "name": "dsh-runtime-bridge",
-  "version": "0.1.0-dev.3",
+  "version": "0.1.0-dev.4",
   "description": "在 DSH 原生对话中使用 Antigravity CLI",
   "type": "module",
   "license": "UNLICENSED",
@@ -23,10 +23,14 @@
     "zod": "4.1.12"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5 <0.3.0-0",
+    "@deepseek-ai/schemastery": "~3.19.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
       "optional": true
     }
   },
@@ -36,15 +40,21 @@
     },
     "client": {
       "platform": "web",
+      "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-ui-model-selection",
-        "@deepseek-ai/dsh-client-ui-conversation"
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-locale"
       ]
+    },
+    "compatibility": {
+      "dsh": ">=0.2.2-rc.5 <0.3.0-0"
     }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/dsh-error": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0"
   }
 }

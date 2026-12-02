@@ -1,9 +1,11 @@
 # 执行路径
 
-原生输入框的按钮和原生模型选择器共用当前会话的 ModelDirectory。按钮选择 agy-runtime 路由，宿主照常保存和展示模型。插件与 DS Bot 使用不同路由，AGY 运行不依赖 DS Bot。
+插件向 DSH 注册 `agy-runtime` 供应商适配器（显示名 `AGY CLI Runtime`），直接复用 DSH 原生模型选择器、工作目录、审批弹窗与流式消息渲染；插件设置表单挂载在「插件」页 `plugins.bundle.config`，不修改对话输入框。
 
-每个活动会话有独立的 AGY ACP 进程。一次普通文本提交对应一条 session/prompt。DSH 获取回复分片，权限请求交给当前会话的审批服务。只接受 allow_once，超时或缺少服务时取消。会话关闭、插件停用或取消时负责回收进程。
+每个活动 `(sessionId, realpath(workspace))` 拥有独立的 `agy acp --process-per-session` 子进程。进程环境变量由插件配置 `proxyUrl`（默认 `http://127.0.0.1:7897`，留空则显式清除代理走直连）统一构造大小写 `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`。
 
-会话映射文件以 DSH 会话 ID 和规范化工作目录共同索引。新建收到 AGY 的 ID 后先保存，再设置模型。模型切换保持该绑定，重启或中断后使用 session/resume。结果不明确的同一消息不自动重放；无法恢复时使用者可以显式新建 DSH 会话。普通对话之外的自动标题在本地生成。
+模型列表通过 `ModelCatalog`（5 分钟 TTL + 并发去重 + 配置变更失效 + 后台预热）从 `agy models` 拉取，并经 `llm/models-updated` 通知原生选择器刷新。
 
-lib/client.js 注册按钮，lib/index.js 连接宿主，lib/acp.js 管理 AGY CLI 及协议，lib/runtime.js 管理发送、映射和生命周期。当前支持单一 Desktop 宿主进程管理同一 profile。
+会话映射持久化于 `DSH_HOME/dsh-runtime-bridge/sessions/<sha256>.json`，记录 `id`、`cwd`、`createdAt`、`lastUsedAt`、`turnCount`、`lastMessageId`、`lastStatus`。首次创建调用 `session/new`；进程退出或宿主重启后再次提问调用 `session/resume`；同进程内热复用标为 `reuse`。`run()` 产出 `session`、`reasoning`（含思考流与精简工具进度）和 `text` 三类事件，由 `blocks()` 映射为 `dsh-llm` 原生 `reasoning` + `text` 双块流。
+
+额外提供 `/agy-status`（读取 `runtime.inspect`）和 `/agy-new`（调用 `runtime.reset` 清除当前绑定）。

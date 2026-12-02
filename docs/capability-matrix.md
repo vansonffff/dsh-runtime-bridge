@@ -1,13 +1,12 @@
 # 能力与证据
 
-目标宿主为 macOS arm64 DSH Desktop 0.2.2-rc.5，CLI 为 AGY 1.5.21。
+目标宿主为 macOS arm64 DSH Desktop `0.2.2-rc.5`，CLI 为 AGY `1.5.21`。
 
 | 能力 | 已核对的层次 |
 |---|---|
-| 对话框按钮、原生模型目录与按会话选模型 | 隔离 Electron 实机。首次点按钮选择 CLI 列出的首项，随后用原模型列表切换 |
-| 读取 AGY 模型、协议连接 | 真 CLI 的 models 返回 20 项。按插件实际沙箱参数 initialize 成功，协议 v1 宣告 resume |
-| 文本流、模型配置、逐次批准/拒绝和取消 | SDK stdio 自动化和真实 Desktop + 测试 CLI |
-| 会话 ID 保存、重启后恢复、同一任务防重复、跨工作目录隔离 | 自动化；Desktop 冷启动后在原对话继续，测试 CLI 回复成功 |
-| 真实账号完成任务与模型记忆 | 单独 opt-in。测试脚本为 test/real-account.test.js |
-| 指定 DSH 技能 | 代码按当前 scope 选择允许列表中的文件型技能。仍需真实 AGY 核验读取效果及目录边界；未实现动态资源导出 |
-| MCP、原生工具卡片、附件、DSH 嵌套项目指令同步 | 此开发版仅传文本、转交审批和显示文本回复。AGY 以会话工作目录启动，MCP 列表为空 |
+| 代理注入与真 CLI 模型发现 | 真 CLI `1.5.21` 实测对照：无代理超 12s 超时；经 `lib/acp.js` 注入 `http://127.0.0.1:7897` 返回 20 项模型 |
+| 原生模型分组 `AGY CLI Runtime`、去按钮、插件配置页 | 代码边界与静态装载检查通过；Desktop 实机界面重启待用户确认 |
+| `session/new` / `reuse` / `session/resume` / `/agy-new` 标识与双块折叠流 | 自动化单测 + 确定性 `fixture-agy` stdio 管道验证通过 |
+| 仅首轮 `AGENTS.md` + 记忆引导、中断失败可重试、已结算防重 | 自动化单测验证通过 |
+| 默认开启 AGY 全局技能/规则/同源 Magpie MCP + `--add-dir` | 真 CLI `initialize` 确认不支持 HTTP `mcpServers`，开启 `includeDefaultCustomizations` 复用本机配置；真实业务技能与 MCP 端到端待 Desktop 实机确认 |
+| 真实账号完成任务与跨重启恢复 | `test/real-account.test.js`（仅 opt-in `AGY_ACCOUNT_TEST=1` 运行，本轮未自动消耗订阅） |

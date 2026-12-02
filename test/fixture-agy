@@ -1,45 +1,122 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline'
+
 if (process.argv[2] === 'models') {
+  if (process.env.FIXTURE_REQUIRE_PROXY === '1' && !process.env.HTTPS_PROXY) {
+    console.error('missing HTTPS_PROXY')
+    process.exit(1)
+  }
   console.log('fixture-high\tFixture High\nfixture-low\tFixture Low')
   process.exit(0)
 }
-const send = msg => process.stdout.write(JSON.stringify({ jsonrpc:'2.0', ...msg }) + '\n')
+
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
 const id = 'fixture-native'
 let model = 'high'
+let currentMode = 'default'
 let promptId
-const option = () => ({id:'thought_level',name:'Effort',type:'select',currentValue:model,
-  options:['high','low'].map(value=>({name:value,value}))})
-const family = {id:'model',name:'Model',type:'select',currentValue:'fixture',options:[{name:'Fixture',value:'fixture'}]}
-const text = value => send({method:'session/update',params:{sessionId:id,update:{
-  sessionUpdate:'agent_message_chunk',content:{type:'text',text:value},
-}}})
-createInterface({input:process.stdin}).on('line', line => {
+const launchedArgs = process.argv.slice(2)
+
+const option = () => ({
+  id: 'thought_level',
+  name: 'Effort',
+  type: 'select',
+  currentValue: model,
+  options: ['high', 'low'].map(value => ({ name: value, value })),
+})
+const modeOption = () => ({
+  id: 'mode',
+  name: 'Mode',
+  type: 'select',
+  currentValue: currentMode,
+  options: ['default', 'accept-edits', 'auto'].map(value => ({ name: value, value })),
+})
+const family = {
+  id: 'model',
+  name: 'Model',
+  type: 'select',
+  currentValue: 'fixture',
+  options: [{ name: 'Fixture', value: 'fixture' }],
+}
+const text = value =>
+  send({
+    method: 'session/update',
+    params: { sessionId: id, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: value } } },
+  })
+const thought = value =>
+  send({
+    method: 'session/update',
+    params: { sessionId: id, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: value } } },
+  })
+const toolCall = (title, status) =>
+  send({
+    method: 'session/update',
+    params: { sessionId: id, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-1', title, status } },
+  })
+const toolDone = (title, status) =>
+  send({
+    method: 'session/update',
+    params: { sessionId: id, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-1', title, status } },
+  })
+
+createInterface({ input: process.stdin }).on('line', line => {
   const req = JSON.parse(line)
-  const reply = result => send({id:req.id,result})
+  const reply = result => send({ id: req.id, result })
   switch (req.method) {
-    case 'initialize': return reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}})
-    case 'session/new': return reply({sessionId:id,configOptions:[family,option()]})
+    case 'initialize':
+      return reply({
+        protocolVersion: 1,
+        agentCapabilities: {
+          sessionCapabilities: { resume: {} },
+          _meta: { antigravity: { systemPrompt: { append: true } } },
+        },
+      })
+    case 'session/new':
+      return reply({ sessionId: id, configOptions: [family, option(), modeOption()] })
     case 'session/resume':
-      if (req.params.sessionId !== id) return send({id:req.id,error:{code:-32002,message:'Session not found'}})
-      return reply({configOptions:[family,option()]})
+      if (req.params.sessionId !== id) return send({ id: req.id, error: { code: -32002, message: 'Session not found' } })
+      return reply({ configOptions: [family, option(), modeOption()] })
     case 'session/set_config_option':
       if (req.params.configId === 'thought_level') model = req.params.value
-      return reply({configOptions:[family,option()]})
-    case 'session/prompt':
+      if (req.params.configId === 'mode') currentMode = req.params.value
+      return reply({ configOptions: [family, option(), modeOption()] })
+    case 'session/prompt': {
       promptId = req.id
-      if (!req.params.prompt[0]?.text.includes('AGENTS.md') || req.params.prompt.length < 2) {
-        return send({id:req.id,error:{code:-32602,message:'Missing project guidance or task'}})
+      const lastText = req.params.prompt[req.params.prompt.length - 1]?.text
+      if (lastText === 'wait') return
+      if (lastText === 'fail-once') {
+        return send({ id: req.id, error: { code: -32000, message: 'Transient error' } })
       }
-      if (req.params.prompt[1].text === 'wait') return
-      return send({id:101,method:'session/request_permission',params:{sessionId:id,
-        toolCall:{toolCallId:'test-tool',title:'Test action'},options:[{optionId:'once',kind:'allow_once',name:'Once'}]}})
+      thought('thinking...')
+      toolCall('read_file AGENTS.md', 'in_progress')
+      return send({
+        id: 101,
+        method: 'session/request_permission',
+        params: {
+          sessionId: id,
+          toolCall: {
+            toolCallId: 'test-tool',
+            title: 'ls -la',
+            locations: [{ path: '/tmp/sample.txt' }],
+            rawInput: {
+              CommandLine: 'ls -la',
+              WaitMsBeforeAsync: 5000,
+              toolSummary: 'List workspace directory contents',
+              apiKey: 'should-redact',
+            },
+          },
+          options: [{ optionId: 'once', kind: 'allow_once', name: 'Once' }],
+        },
+      })
+    }
     case 'session/cancel':
-      return send({id:promptId,result:{stopReason:'cancelled'}})
+      return send({ id: promptId, result: { stopReason: 'cancelled' } })
     default:
       if (req.id === 101 && req.result) {
-        text(model + '/' + req.result.outcome.outcome)
-        return send({id:promptId,result:{stopReason:'end_turn'}})
+        toolDone('read_file AGENTS.md', 'completed')
+        const hasDefaultCustom = !launchedArgs.includes('--include-default-customizations=false')
+        text(`${model}/${req.result.outcome.outcome}/mode=${currentMode}/custom=${hasDefaultCustom}`)
+        return send({ id: promptId, result: { stopReason: 'end_turn' } })
       }
   }
 })
