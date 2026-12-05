@@ -363,7 +363,18 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
     }
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
   }
-  for (const id of providers.keys()) config[id].subagentModel[write]('')
+  // 子代理默认思考强度：模型宣告了该强度才下发，不支持的强度回落到模型默认。
+  config.agy.subagentModel[write]('fixture')
+  config.agy.subagentEffort[write]('low')
+  config.codex.subagentEffort[write]('high')
+  assert.match(await childText(await subagent('agy', '核查')), /^low\/selected/)
+  assert.equal(await childText(await subagent('codex', 'normal')), 'fixture-astra/high')
+  config.codex.subagentEffort[write]('max')
+  assert.equal(await childText(await subagent('codex', 'normal')), 'fixture-astra/')
+  for (const id of providers.keys()) {
+    config[id].subagentModel[write]('')
+    config[id].subagentEffort[write]('')
+  }
   assert.match(await childText(await subagent('agy', '核查')), /^high\/selected/)
   assert.equal(await childText(await subagent('codex', 'normal')), 'fixture-sol/')
   const fallback = JSON.parse(await childText(await subagent('workbuddy', 'inspect', '')))

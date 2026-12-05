@@ -100,8 +100,14 @@ function elements(node, type) {
     : []
 }
 
+function textOf(node) {
+  if (typeof node === 'string') return node
+  if (!node || typeof node !== 'object') return ''
+  return [node.children ?? []].flat(Infinity).map(textOf).join(' ')
+}
+
 test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，卸载后清理', async () => {
-  assert.equal(pkg.version, '0.1.0-dev.9')
+  assert.equal(pkg.version, '0.1.0-dev.11')
   assert.equal(Object.hasOwn(pkg.dsh.client, 'immediately'), false)
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session'))
   const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
@@ -134,35 +140,79 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
     effect: start => effects.push(start()),
     inject(names, callback) {
       const key = [...names].join(',')
-      assert.ok(key === 'remote' || key === 'sessions', '意外的子注入：' + key)
+      assert.ok(key === 'remote,remote.session' || key === 'sessions', '意外的子注入：' + key)
       nested.push([key, callback])
     },
   }
   plugin.apply(context)
   const nestedMap = new Map(nested)
-  assert.ok(nestedMap.has('remote') && nestedMap.has('sessions'))
-  nestedMap.get('remote')({
-    ...context,
-    remote: {
-      session: {
-        modelCatalog: async () => ({
+  assert.ok(nestedMap.has('remote,remote.session') && nestedMap.has('sessions'))
+  // 模型目录必须经声明过的 `remote.session` 服务读取；未声明时 Cordis 会拒绝
+  // 该属性（cannot get property "remote.session" without inject）。
+  assert.equal(nestedMap.has('remote'), false)
+  let catalogCalls = 0
+  const forwarded = new Map()
+  const remote = {
+    $on(name, handler) {
+      forwarded.set(name, handler)
+      return () => forwarded.delete(name)
+    },
+    session: {
+      async modelCatalog() {
+        catalogCalls += 1
+        return {
           ok: true,
           value: {
             groups: [
-              { id: 'agy-runtime', models: [{ id: 'fixture-low', name: 'Fixture Low' }] },
+              {
+                id: 'agy-runtime',
+                models: [
+                  {
+                    id: 'fixture-low',
+                    name: 'Fixture Low',
+                    reasoning: {
+                      efforts: [
+                        { id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' },
+                      ],
+                      defaultEffort: 'high',
+                    },
+                  },
+                  { id: 'fixture-chat', name: 'Fixture Chat' },
+                ],
+              },
               { id: 'codex-runtime', models: [{ id: 'fixture-astra', name: 'Fixture Astra' }] },
-              { id: 'workbuddy-runtime', models: [{ id: 'custom-local:test/model', name: 'custom-local:test/model' }] },
+              {
+                id: 'workbuddy-runtime',
+                models: [{
+                  id: 'custom-local:test/model',
+                  name: 'custom-local:test/model',
+                  reasoning: {
+                    efforts: [{ id: 'medium', name: 'Medium' }, { id: 'max', name: 'Max' }],
+                    defaultEffort: 'medium',
+                  },
+                }],
+              },
             ],
           },
-        }),
+        }
       },
     },
-  })
+  }
+  nestedMap.get('remote,remote.session')({ ...context, remote })
   await new Promise(resolve => setImmediate(resolve))
+  assert.equal(catalogCalls, 1)
+  assert.ok(forwarded.has('llm/adapters-updated'))
+
   assert.equal(slots.size, 1)
   const config = mount(slots.get('plugins.bundle.config').component)
   assert.equal(config.render({ view: 'summary' }), 'summary')
   let page = config.render({})
+  assert.equal(textOf(page).includes('modelsUnavailable'), false)
+  // 宿主方向的变化事件应触发重新拉取，而不是停留在启动时的缓存。
+  forwarded.get('llm/adapters-updated')()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(catalogCalls, 2)
+  page = config.render({})
   assert.deepEqual(Array.from(elements(page, 'h3'), heading => heading.children[0]), ['common', 'AGY CLI', 'Codex CLI', 'WorkBuddy CLI'])
   const [common, agy, codex, workbuddy] = elements(page, 'section')
   const [skillsMode] = elements(common, 'select')
@@ -193,17 +243,48 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(elements(workbuddy, 'input').find(input => input.props.type === 'text').props.value, '')
   assert.equal(dictionaries.zh.subagentModel, '子代理默认模型')
   assert.equal(dictionaries.en.subagentModel, 'Default subagent model')
+  assert.equal(dictionaries.zh.subagentEffort, '子代理默认思考强度')
+  assert.equal(dictionaries.en.subagentEffort, 'Default subagent reasoning effort')
   for (const dictionary of Object.values(dictionaries)) {
     for (const command of ['/agy', '/codex', '/workbuddy', '/runtime']) assert.ok(dictionary.commands.includes(command))
   }
   const subagentModels = { agy: 'fixture-low', codex: 'fixture-astra', workbuddy: 'custom-local:test/model' }
+  const expectedModels = {
+    agy: ['', 'fixture-low', 'fixture-chat'],
+    codex: ['', 'fixture-astra'],
+    workbuddy: ['', 'custom-local:test/model'],
+  }
+  const expectedEfforts = {
+    agy: ['', 'low', 'medium', 'high'],
+    codex: [''],
+    workbuddy: ['', 'medium', 'max'],
+  }
   for (const section of [agy, codex, workbuddy]) {
+    const key = section.props.key
     const select = commonControl(section, 'subagentModel', 'select')
     assert.equal(select.props.value, '')
     const optionValues = Array.from(elements(select, 'option'), option => option.props.value)
-    assert.deepEqual(optionValues, ['', subagentModels[section.props.key]])
-    select.props.onChange({ target: { value: subagentModels[section.props.key] } })
+    assert.deepEqual(optionValues, expectedModels[key])
+    select.props.onChange({ target: { value: subagentModels[key] } })
   }
+  // 思考强度来自目录：没有强度的模型只保留「自动」且不可选。
+  for (const section of [agy, codex, workbuddy]) {
+    const key = section.props.key
+    const effort = commonControl(section, 'subagentEffort', 'select')
+    assert.deepEqual(Array.from(elements(effort, 'option'), option => option.props.value), expectedEfforts[key])
+    assert.equal(effort.props.value, '')
+    assert.equal(effort.props.disabled, key === 'codex')
+  }
+  const agyEffort = commonControl(agy, 'subagentEffort', 'select')
+  assert.equal(elements(agyEffort, 'option')[0].children[0], 'subagentEffortAuto')
+  agyEffort.props.onChange({ target: { value: 'high' } })
+  // 换到没有思考强度的模型时，强度自动清空，不保存无效值。
+  commonControl(agy, 'subagentModel', 'select').props.onChange({ target: { value: 'fixture-chat' } })
+  page = config.render({})
+  assert.equal(commonControl(elements(page, 'section')[1], 'subagentEffort', 'select').props.value, '')
+  commonControl(elements(page, 'section')[1], 'subagentModel', 'select').props.onChange({ target: { value: 'fixture-low' } })
+  page = config.render({})
+  commonControl(elements(page, 'section')[1], 'subagentEffort', 'select').props.onChange({ target: { value: 'high' } })
   elements(codex, 'input')[0].props.onChange({ target: { checked: false } })
   skillsMode.props.onChange({ target: { value: 'manual' } })
   hubInput.props.onChange({ target: { value: '' } })
@@ -220,6 +301,9 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(changed.enableRuntimeHandoff, false)
   assert.equal(changed.idleTimeoutMinutes, 0)
   for (const [id, model] of Object.entries(subagentModels)) assert.equal(changed[id + '.subagentModel'], model)
+  assert.equal(changed['agy.subagentEffort'], 'high')
+  assert.equal(changed['codex.subagentEffort'], '')
+  assert.equal(changed['workbuddy.subagentEffort'], '')
   form.publish({
     status: 'ready', writable: true, revision: 2,
     value: {
@@ -236,6 +320,7 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(commonInput(updated, 'idleTimeoutMinutes').props.value, 0)
   for (const section of elements(page, 'section').slice(1)) {
     assert.equal(commonControl(section, 'subagentModel', 'select').props.value, subagentModels[section.props.key])
+    assert.equal(commonControl(section, 'subagentEffort', 'select').props.value, '')
   }
   await elements(config.render({}), 'button')[1].props.onClick()
   assert.ok(writes[1].ops.every(op => op.op === 'unset'))
@@ -313,4 +398,85 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(list.listeners.size, 0)
   assert.equal(form.listeners.size, 0)
   assert.equal(slots.size, 0)
+  assert.equal(forwarded.size, 0)
+})
+
+test('模型目录失败时提示手动刷新，恢复后按运行时列出模型', async () => {
+  const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
+  const { react, mount } = hooks()
+  let module
+  runInNewContext(source, { window: { __ModuleLoader__: { load: value => { module = value } } } })
+  const plugin = module.factory(() => react)
+
+  const slots = new Map()
+  const effects = []
+  let scoped
+  const form = store({ status: 'ready', writable: true, revision: 1, value: {} })
+  Object.assign(form, { async mutate() { return true } })
+  const context = {
+    slots: {
+      inject: (_name, callback) => callback(),
+      register(options, component) {
+        slots.set(options.name, component)
+        return () => slots.delete(options.name)
+      },
+    },
+    configForms: { get: () => form },
+    locale: { bind: () => key => key, register: () => () => {} },
+    effect: start => effects.push(start()),
+    inject: (names, callback) => {
+      if (!names.includes('remote.session')) return
+      scoped = { names: [...names], callback }
+    },
+  }
+  plugin.apply(context)
+  // 回归点：目录必须来自声明过的 `remote.session`，不能只注入 `remote`。
+  assert.deepEqual(scoped.names, ['remote', 'remote.session'])
+
+  let fail = true
+  const remote = {
+    $on: () => () => {},
+    session: {
+      async modelCatalog() {
+        if (fail) throw new Error('gateway/forbidden: session/modelCatalog')
+        return {
+          ok: true,
+          value: {
+            groups: [
+              { id: 'agy-runtime', models: [{ id: 'gemini-neon', name: 'Gemini 4 Neon' }] },
+              { id: 'codex-runtime', models: [{ id: 'gpt-5-codex', name: 'GPT-5 Codex' }] },
+            ],
+          },
+        }
+      },
+    },
+  }
+  scoped.callback({ ...context, remote })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  await tick()
+
+  const page = mount(slots.get('plugins.bundle.config'))
+  let tree = page.render({})
+  // 失败的加载尝试结束后即给出提示，不再让下拉框静默为空。
+  assert.equal(textOf(tree).includes('modelsUnavailable'), true)
+  const refresh = () => elements(tree, 'button').at(-1)
+  refresh().props.onClick()
+  await tick()
+  tree = page.render({})
+  assert.equal(textOf(tree).includes('modelsUnavailable'), true)
+
+  fail = false
+  refresh().props.onClick()
+  await tick()
+  tree = page.render({})
+  assert.equal(textOf(tree).includes('modelsUnavailable'), false)
+  const [, agy, codex] = elements(tree, 'section')
+  const modelSelect = section => elements(section, 'select')
+    .find(select => elements(select, 'option').some(option => option.props.value === 'gemini-neon' || option.props.value === 'gpt-5-codex'))
+  assert.ok(modelSelect(agy))
+  assert.ok(modelSelect(codex))
+  assert.equal(elements(modelSelect(agy), 'option').some(option => option.props.value === 'gpt-5-codex'), false)
+
+  page.dispose()
+  effects.reverse().forEach(dispose => dispose())
 })
