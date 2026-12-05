@@ -246,16 +246,18 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.match(rosette.props.d, /l-2\.597 1\.5-2\.607-1\.5Z$/)
 
   const workbuddyIcon = icons.get('workbuddy')
-  const [background] = elements(workbuddyIcon, 'rect')
+  const wbFill = expectGradient(workbuddyIcon, 'dsh-rb-workbuddy-grad', ['#00D09C', '#07C160'])
+  const wbRects = elements(workbuddyIcon, 'rect')
+  const background = wbRects.find(rect => rect.props.key === 'background')
   assert.deepEqual({ ...background.props }, {
-    key: 'background', x: 2, y: 2, width: 20, height: 20, rx: 6,
-    fill: expectGradient(workbuddyIcon, 'dsh-rb-workbuddy-grad', ['#1677FF', '#00B5D8']),
+    key: 'background', x: 1, y: 1, width: 22, height: 22, rx: 6, fill: wbFill,
   })
-  const [w] = elements(workbuddyIcon, 'path')
-  assert.deepEqual({ ...w.props }, {
-    key: 'w', d: 'M6.2 8.2L9 16.2L12 10.6L15 16.2L17.8 8.2',
-    stroke: '#FFFFFF', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none',
-  })
+  const [helmet] = elements(workbuddyIcon, 'path')
+  assert.equal(helmet.props.key, 'helmet')
+  assert.equal(helmet.props.fill, '#F2FFF9')
+  const eyes = wbRects.filter(rect => rect.props.key === 'eye-l' || rect.props.key === 'eye-r')
+  assert.equal(eyes.length, 2)
+  assert.ok(eyes.every(eye => eye.props.fill === '#FFFFFF'))
   list.publish({ projectionsBySession: { a: { values: { dshRuntimeBridge: null } } } })
   assert.equal(row.render({ sessionId: 'a' }), null)
   assert.equal(row.updates, 4)
