@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -13,7 +13,7 @@ const fixture = runtime => fileURLToPath(new URL('./fixture-' + runtime, import.
 const text = chunks => chunks.filter(chunk => chunk.type === 'text-delta').map(chunk => chunk.text).join('')
 
 test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热更新及卸载', { timeout: 10000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'runtime-bridge-wiring-'))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'runtime-bridge-wiring-')))
   const previousHome = process.env.DSH_HOME
   process.env.DSH_HOME = root
   const ctx = new Context()
@@ -30,12 +30,23 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   const projectGuidance = join(workspace, 'AGENTS.md')
   const globalGuidance = join(root, 'AGENTS.md')
   await Promise.all([writeFile(projectGuidance, '项目规则正文'), writeFile(globalGuidance, '全局规则正文')])
-  const agent = { session: { id: 'parent-session' } }
+  const inbox = []
+  const pendingTurn = new Promise(() => {})
+  const agent = {
+    session: { id: 'parent-session' },
+    inject(message) { inbox.push(['inject', message]) },
+    steer(message) { inbox.push(['steer', message]); return pendingTurn },
+  }
   ctx.provide('agents', new Map([[agent.session.id, agent]]))
-  ctx.provide('workingDirectory', { ensure: async () => workspace })
+  const childWorkspace = join(root, 'child-project')
+  await mkdir(childWorkspace)
+  const childGuidance = join(childWorkspace, 'AGENTS.md')
+  await writeFile(childGuidance, '子任务项目规则正文')
+  let workspaceRequests = 0
+  ctx.provide('workingDirectory', { ensure: async () => { workspaceRequests++; return workspace } })
   const skillRoot = join(root, 'shared/skills')
   ctx.provide('skills', { snapshot({ cwd, scope }) {
-    assert.equal(cwd, workspace)
+    assert.ok([workspace, childWorkspace].includes(cwd))
     assert.equal(scope, agent)
     return {
       complete: true,
@@ -59,6 +70,21 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   const commands = registry('commands')
   const tools = registry('tools')
   const projections = registry('sessionProjections')
+  const providers = new Map()
+  const activations = []
+  ctx.provide('subagents', {
+    getProvider: name => providers.get(name),
+    registerProvider(provider) {
+      assert.equal(providers.has(provider.name), false)
+      providers.set(provider.name, provider)
+      return () => providers.delete(provider.name)
+    },
+    async startActivation(spec) {
+      const handle = await providers.get(spec.provider).start(spec)
+      activations.push({ spec, handle })
+      return { name: 'agent-1', ...handle }
+    },
+  })
   const approvals = []
   let pauseApproval
   ctx.provide('approval', {
@@ -72,8 +98,9 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   ctx.on('llm/models-updated', provider => { updates.push(provider) })
   const fiber = await ctx.plugin(bridge, {
     command: fixture('agy'),
-    codex: { command: fixture('codex') },
-    workbuddy: { command: fixture('workbuddy') },
+    agy: { subagentModel: ' fixture-low ' },
+    codex: { command: fixture('codex'), subagentModel: 'fixture-astra' },
+    workbuddy: { command: fixture('workbuddy'), subagentModel: 'custom-local:vendor/two' },
     sharedSkills: 'preset-skill',
   })
   const config = fiber.effectiveConfig
@@ -88,7 +115,13 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
     ['fixture', 'fixture-chat'], ['fixture-sol', 'fixture-astra'], ['fixture-one', 'custom-local:vendor/two'],
   ])
   assert.ok(['agy', 'codex', 'workbuddy'].every(id => updates.includes(id + '-runtime')), '三路模型均后台预热')
-  assert.deepEqual([...commands.keys()], ['runtime-status', 'runtime-new', 'runtime', 'agy-status', 'agy-new'])
+  assert.deepEqual([...commands.keys()], ['runtime-status', 'runtime-new', 'runtime', 'agy', 'codex', 'workbuddy', 'agy-status', 'agy-new'])
+  assert.deepEqual([...providers.keys()], ['agy', 'codex', 'workbuddy'])
+  for (const provider of providers.values()) {
+    assert.equal(provider.inheritsParentContext, false)
+    assert.deepEqual(provider.capabilities, { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false })
+    assert.ok(tools.has('subagent_' + provider.name))
+  }
 
   for (const [runtime, model, reasoningEffort, defaultEffort, efforts] of [
     ['agy', 'fixture', 'low', 'high', ['low', 'medium', 'high', 'xhigh']],
@@ -188,7 +221,8 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   await rejected
   assert.equal(approvalSignal.aborted, true)
 
-  const call = (name, rawInput = '') => commands.get(name).handler({ rawInput, agent, signal: AbortSignal.timeout(5000) })
+  const call = (name, rawInput = '', attachments = []) =>
+    commands.get(name).handler({ rawInput, agent, attachments, signal: AbortSignal.timeout(5000) })
   const status = (await call('runtime-status')).text
   assert.equal((status.match(/已执行 1 轮 · 子进程运行中/g) ?? []).length, 3)
   assert.match(status, /DSH 技能共享模式：auto/)
@@ -204,7 +238,52 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
     mcpServers: { magpie: { type: 'http', url: 'http://127.0.0.1:3425/mcp/magpie/hub' } },
   })
   assert.match((await call('agy-status')).text, /已执行轮次：1/)
-  assert.match((await call('runtime', 'codex normal')).text, /fixture-sol/)
+  const attachment = { type: 'file', attachment: { id: 'attachment-id', name: '材料.txt' } }
+  agent.session.header = { config: { provider: 'deepseek' } }
+  agent.config = { provider: 'codex-runtime' }
+  for (const [command, runtime, prefix] of [
+    ['agy', 'agy', ''], ['codex', 'codex', ''], ['workbuddy', 'workbuddy', ''], ['runtime', 'codex', 'codex '],
+  ]) {
+    const rawTask = '原始任务\n第二行 '
+    // steer 返回永不完成的 Promise，命令仍同步给出结果。
+    assert.deepEqual(call(command, ' ' + prefix + rawTask, [attachment]), {
+      kind: 'success', text: `已委派给 ${runtime === 'agy' ? 'AGY' : runtime === 'codex' ? 'Codex' : 'WorkBuddy'} CLI（subagent_${runtime}）`, recordInput: false,
+    })
+    assert.equal(commands.get(command).input.attachments, true)
+    assert.equal(commands.get(command).recordInput, false)
+    const [[injected, routing], [steered, message]] = inbox.splice(0)
+    assert.equal(injected, 'inject')
+    assert.match(routing.content[0].text, new RegExp('subagent_' + runtime))
+    assert.equal(routing.source.form, 'instructions')
+    assert.equal(steered, 'steer')
+    assert.deepEqual(message.source, { kind: 'user' })
+    assert.deepEqual(message.content, [attachment, { type: 'text', text: rawTask }])
+    assert.notEqual(message.id, routing.id)
+    assert.ok(Object.isFrozen(message.content[0].attachment))
+  }
+  assert.equal(call('runtime', 'agy', [attachment]).kind, 'success')
+  assert.deepEqual(inbox.pop()[1].content, [attachment])
+  inbox.length = 0
+  for (const header of [{ config: { provider: 'workbuddy-runtime' } }, undefined]) {
+    agent.session.header = header
+    agent.config.provider = 'workbuddy-runtime'
+    for (const command of ['runtime', 'agy', 'codex', 'workbuddy']) {
+      const rejected = call(command, 'codex normal')
+      assert.equal(rejected.kind, 'error')
+      assert.match(rejected.text, /外部 CLI Runtime（WorkBuddy CLI）.*切回 DSH 原生模型/)
+      assert.ok(rejected.text.includes('/' + command))
+    }
+  }
+  assert.deepEqual(inbox, [])
+  agent.model = { current: () => ({ provider: 'workbuddy-runtime' }) }
+  agent.session.header = { config: { provider: 'deepseek' } }
+  assert.match(call('codex', '原始任务').text, /外部 CLI Runtime（WorkBuddy CLI）/)
+  assert.deepEqual(inbox, [])
+  agent.model.current = () => ({ provider: 'deepseek' })
+  agent.session.header.config.provider = 'workbuddy-runtime'
+  assert.equal(call('codex', '原始任务').kind, 'success')
+  inbox.length = 0
+  agent.config.provider = 'deepseek'
   assert.equal((await call('runtime', 'unknown normal')).kind, 'error')
   assert.equal((await call('runtime-new', 'invalid')).kind, 'error')
   await call('runtime-new', 'codex')
@@ -218,6 +297,107 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
 
   // 模拟 Loader 提交 volatile 后通知插件所属 fiber 的实际事件协议。
   const write = Symbol.for('cosmokit.volatile.write')
+  const bindings = join(root, bridge.name, 'sessions')
+  const beforeSubagents = (await readdir(bindings)).sort()
+  const subagent = (runtime, prompt, cwd = childWorkspace, signal = AbortSignal.timeout(5000)) =>
+    providers.get(runtime).start({
+      cwd, parent: agent, signal,
+      prompt: Array.isArray(prompt) ? prompt : [{ type: 'text', text: prompt }],
+    })
+  const workspaceBefore = workspaceRequests
+  const approvalsBefore = approvals.length
+  const [agyChild, codexChild, workbuddyChild, workbuddyPermission] = await Promise.all([
+    subagent('agy', [{ type: 'text', text: '子代理' }, attachment, { type: 'text', text: 'AGY 核查' }]),
+    subagent('codex', 'approval'),
+    subagent('workbuddy', 'inspect'),
+    subagent('workbuddy', 'permission'),
+  ])
+  assert.notEqual(workbuddyChild.id, workbuddyPermission.id)
+  assert.match(agyChild.id, /^subagent-agy-/)
+  const childText = async handle => {
+    const result = await handle.result
+    assert.equal(result.stopReason, 'completed', result.diagnostic)
+    assert.equal(result.output[0].type, 'text')
+    return result.output[0].text
+  }
+  assert.match(await childText(agyChild), /^low\/selected/)
+  assert.equal(await childText(codexChild), 'fixture-astra//accept/accept/allow-turn')
+  assert.match(await childText(workbuddyPermission), /允许/)
+  const childDetails = JSON.parse(await childText(workbuddyChild))
+  assert.equal(childDetails.model, 'custom-local:vendor/two')
+  assert.equal(childDetails.resume, null)
+  assert.deepEqual(childDetails.dirs, [skillRoot])
+  assert.equal(childDetails.mcpConfig.mcpServers.magpie.url, config.mcpHubUrl.get())
+  const agyDetails = JSON.parse(await readFile(join(childWorkspace, 'fixture-agy-subagent.json'), 'utf8'))
+  const codexWire = (await readFile(join(childWorkspace, 'fixture-codex-wire.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse)
+  const codexStart = codexWire.find(event => event.method === 'thread/start')
+  assert.equal(agyDetails.launch.cwd, childWorkspace)
+  assert.equal(codexStart.params.cwd, childWorkspace)
+  assert.ok(codexStart.args.some(arg => arg.includes('sandbox_workspace_write.writable_roots') && arg.includes(skillRoot)))
+  assert.ok(codexStart.args.some(arg => arg.includes('mcp_servers.magpie.url') && arg.includes(config.mcpHubUrl.get())))
+  assert.equal(agyDetails.proxy, 'http://127.0.0.1:7897')
+  assert.equal(codexStart.proxies[0], 'http://127.0.0.1:7897')
+  assert.deepEqual(childDetails.proxy, {})
+  for (const instructions of [
+    agyDetails.launch._meta.antigravity.systemPrompt.append, codexStart.params.developerInstructions, childDetails.prompt,
+  ]) {
+    for (const value of [childGuidance, globalGuidance, 'global-skill 描述', 'preset-skill 描述']) {
+      assert.ok(instructions.includes(value), value)
+    }
+    assert.ok(!instructions.includes(projectGuidance))
+  }
+  assert.match(agyDetails.launch._meta.antigravity.systemPrompt.append, /Magpie MCP/)
+  assert.ok(!agyDetails.args.includes('--include-default-customizations=false'))
+  assert.equal(workspaceRequests, workspaceBefore)
+  const nativeApprovals = approvals.slice(approvalsBefore)
+  assert.deepEqual(new Set(nativeApprovals.map(approval => approval.toolName)),
+    new Set(['subagent_agy', 'subagent_codex', 'subagent_workbuddy']))
+  assert.ok(nativeApprovals.every(approval => approval.agent === agent))
+  for (const pid of [agyDetails.pid, codexStart.pid, childDetails.pid]) {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try { process.kill(pid, 0) } catch (error) {
+        if (error.code !== 'ESRCH') throw error
+        break
+      }
+      await delay(10)
+    }
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
+  }
+  for (const id of providers.keys()) config[id].subagentModel[write]('')
+  assert.match(await childText(await subagent('agy', '核查')), /^high\/selected/)
+  assert.equal(await childText(await subagent('codex', 'normal')), 'fixture-sol/')
+  const fallback = JSON.parse(await childText(await subagent('workbuddy', 'inspect', '')))
+  assert.equal(fallback.model, 'fixture-one')
+  assert.equal(workspaceRequests, workspaceBefore + 1)
+  assert.ok(fallback.prompt.includes(projectGuidance))
+  assert.deepEqual(await tools.get('subagent_workbuddy').execute(
+    { description: '核查附件', prompt: 'inspect' }, { agent, signal: AbortSignal.timeout(5000) },
+  ), { kind: 'activation', name: 'agent-1' })
+  assert.equal(activations[0].spec.delivery, 'parent')
+  assert.deepEqual(activations[0].spec.prompt, [{ type: 'text', text: 'inspect' }])
+  await childText(activations[0].handle)
+
+  const waitingApproval = Promise.withResolvers()
+  pauseApproval = signal => {
+    waitingApproval.resolve(signal)
+    return delay(5000, undefined, { signal })
+  }
+  const waiting = await subagent('codex', 'cancel')
+  const childApprovalSignal = await waitingApproval.promise
+  pauseApproval = undefined
+  await waiting.dispose()
+  assert.deepEqual(await waiting.result, { stopReason: 'aborted', output: [], diagnostic: '子代理任务已取消' })
+  assert.equal(childApprovalSignal.aborted, true)
+  const parentAbort = new AbortController()
+  parentAbort.abort()
+  assert.equal((await (await subagent('agy', '核查', childWorkspace, parentAbort.signal)).result).stopReason, 'aborted')
+  const failed = await (await subagent('codex', 'fail')).result
+  assert.equal(failed.stopReason, 'error')
+  assert.match(failed.diagnostic, /模型拒绝执行/)
+  assert.deepEqual(await (await subagent('agy', [attachment])).result,
+    { output: [], stopReason: 'error', diagnostic: '请提供文本任务内容' })
+  assert.deepEqual((await readdir(bindings)).sort(), beforeSubagents)
+
   const history = []
   const addTurn = (prompt, response) => {
     history.push(
@@ -298,11 +478,58 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   assert.match((await call('runtime-status')).text, /DSH 技能共享模式：off\n统一 MCP Hub（Magpie）：已关闭/)
   await assert.rejects(dispatch('codex', 'normal'), /Runtime 未启用：codex/)
   assert.match((await call('runtime', 'codex normal')).text, /Runtime 未启用：codex/)
+  assert.deepEqual(await (await subagent('codex', 'normal')).result, {
+    output: [], stopReason: 'error', diagnostic: 'Runtime 未启用：codex',
+  })
   const blocked = await stream('codex', 'fixture-sol', 'disabled')
   assert.equal(text(blocked), '')
   assert.match(JSON.stringify(blocked), /Runtime 未启用：codex/)
 
   await fiber.dispose()
   assert.deepEqual(ctx.llm.listProviders(), [])
-  assert.equal(tools.size + projections.size + commands.size, 0)
+  assert.equal(tools.size + projections.size + commands.size + providers.size, 0)
+})
+
+test('已有 AGY Provider 与命令时保留原注册，其他子代理及命令继续加载', async t => {
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await ctx.plugin(LlmRuntime)
+  ctx.provide('agents', new Map())
+  ctx.provide('workingDirectory', {})
+  const legacyProvider = { name: 'agy' }
+  const providers = new Map([['agy', legacyProvider]])
+  ctx.provide('subagents', {
+    getProvider: name => providers.get(name),
+    registerProvider(provider) {
+      if (providers.has(provider.name)) throw new Error('DUPLICATE_PROVIDER')
+      providers.set(provider.name, provider)
+      return () => providers.delete(provider.name)
+    },
+  })
+  const legacyCommand = { name: 'agy' }
+  const commands = new Map([['agy', legacyCommand]])
+  ctx.provide('commands', {
+    register(command) {
+      if (commands.has(command.name)) throw new Error(`command "${command.name}" is already registered`)
+      commands.set(command.name, command)
+      return () => commands.delete(command.name)
+    },
+  })
+  const fiber = await ctx.plugin(bridge, {
+    agy: { command: fixture('agy') },
+    codex: { command: fixture('codex') },
+    workbuddy: { command: fixture('workbuddy') },
+  })
+  assert.deepEqual([...providers.keys()], ['agy', 'codex', 'workbuddy'])
+  assert.equal(providers.get('agy'), legacyProvider)
+  assert.equal(commands.get('agy'), legacyCommand)
+  for (const id of ['codex', 'workbuddy', 'runtime', 'runtime-status', 'runtime-new', 'agy-status', 'agy-new']) {
+    assert.equal(typeof commands.get(id).handler, 'function')
+  }
+  providers.delete('codex')
+  const result = commands.get('codex').handler({ rawInput: '测试', agent: { config: { provider: 'deepseek' } } })
+  assert.match(result.text, /子代理尚未就绪/)
+  await fiber.dispose()
+  assert.deepEqual([...providers.values()], [legacyProvider])
+  assert.deepEqual([...commands.values()], [legacyCommand])
 })

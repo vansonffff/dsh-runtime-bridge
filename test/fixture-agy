@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 if (process.argv[2] === 'models') {
@@ -19,6 +20,7 @@ const id = 'fixture-native'
 let model = 'high'
 let currentMode = 'default'
 let promptId
+let launch
 const launchedArgs = process.argv.slice(2)
 
 const option = () => ({
@@ -76,6 +78,7 @@ createInterface({ input: process.stdin }).on('line', line => {
         },
       })
     case 'session/new':
+      launch = req.params
       return reply({ sessionId: id, configOptions: [family, option(), modeOption()] })
     case 'session/resume':
       if (req.params.sessionId !== id) return send({ id: req.id, error: { code: -32002, message: 'Session not found' } })
@@ -87,6 +90,11 @@ createInterface({ input: process.stdin }).on('line', line => {
     case 'session/prompt': {
       promptId = req.id
       const lastText = req.params.prompt[req.params.prompt.length - 1]?.text
+      if (lastText === '子代理\nAGY 核查') {
+        writeFileSync('fixture-agy-subagent.json', JSON.stringify({
+          pid: process.pid, launch, args: launchedArgs, proxy: process.env.HTTPS_PROXY,
+        }))
+      }
       if (lastText === 'wait') return
       if (lastText === 'fail-once') {
         return send({ id: req.id, error: { code: -32000, message: 'Transient error' } })

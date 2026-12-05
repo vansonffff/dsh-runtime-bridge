@@ -101,7 +101,7 @@ function elements(node, type) {
 }
 
 test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，卸载后清理', async () => {
-  assert.equal(pkg.version, '0.1.0-dev.8')
+  assert.equal(pkg.version, '0.1.0-dev.9')
   assert.equal(Object.hasOwn(pkg.dsh.client, 'immediately'), false)
   assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session'))
   const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
@@ -169,6 +169,17 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(elements(agy, 'input').find(input => input.props.type === 'text').props.value, '')
   assert.equal(elements(codex, 'input').find(input => input.props.type === 'text').props.value, 'http://127.0.0.1:7897')
   assert.equal(elements(workbuddy, 'input').find(input => input.props.type === 'text').props.value, '')
+  assert.equal(dictionaries.zh.subagentModel, '子代理默认模型（留空自动选择）')
+  assert.match(dictionaries.en.subagentModel, /automatic selection/)
+  for (const dictionary of Object.values(dictionaries)) {
+    for (const command of ['/agy', '/codex', '/workbuddy', '/runtime']) assert.ok(dictionary.commands.includes(command))
+  }
+  const subagentModels = { agy: 'fixture-low', codex: 'fixture-astra', workbuddy: 'custom-local:test/model' }
+  for (const section of [agy, codex, workbuddy]) {
+    const input = commonInput(section, 'subagentModel')
+    assert.equal(input.props.value, '')
+    input.props.onChange({ target: { value: ' ' + subagentModels[section.props.key] + ' ' } })
+  }
   elements(codex, 'input')[0].props.onChange({ target: { checked: false } })
   skillsMode.props.onChange({ target: { value: 'manual' } })
   hubInput.props.onChange({ target: { value: '' } })
@@ -184,9 +195,13 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(changed.mcpHubUrl, '')
   assert.equal(changed.enableRuntimeHandoff, false)
   assert.equal(changed.idleTimeoutMinutes, 0)
+  for (const [id, model] of Object.entries(subagentModels)) assert.equal(changed[id + '.subagentModel'], model)
   form.publish({
     status: 'ready', writable: true, revision: 2,
-    value: { sharedSkillsMode: 'manual', mcpHubUrl: '', enableRuntimeHandoff: false, idleTimeoutMinutes: 0 },
+    value: {
+      sharedSkillsMode: 'manual', mcpHubUrl: '', enableRuntimeHandoff: false, idleTimeoutMinutes: 0,
+      ...Object.fromEntries(Object.entries(subagentModels).map(([id, subagentModel]) => [id, { subagentModel }])),
+    },
   })
   config.render({})
   page = config.render({})
@@ -195,16 +210,23 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(commonInput(updated, 'mcpHubUrl').props.value, '')
   assert.equal(commonInput(updated, 'enableRuntimeHandoff').props.checked, false)
   assert.equal(commonInput(updated, 'idleTimeoutMinutes').props.value, 0)
+  for (const section of elements(page, 'section').slice(1)) {
+    assert.equal(commonInput(section, 'subagentModel').props.value, subagentModels[section.props.key])
+  }
   await elements(config.render({}), 'button')[1].props.onClick()
   assert.ok(writes[1].ops.every(op => op.op === 'unset'))
   for (const key of ['sharedSkillsMode', 'mcpHubUrl', 'enableRuntimeHandoff', 'idleTimeoutMinutes']) {
     assert.ok(writes[1].ops.some(op => op.path.join('.') === key))
   }
+  for (const id of Object.keys(subagentModels)) assert.ok(writes[1].ops.some(op => op.path.join('.') === id + '.subagentModel'))
   form.publish({ status: 'ready', writable: true, revision: 3, value: {} })
   config.render({})
   const restored = elements(config.render({}), 'section')[0]
   assert.equal(commonInput(restored, 'enableRuntimeHandoff').props.checked, true)
   assert.equal(commonInput(restored, 'idleTimeoutMinutes').props.value, 15)
+  for (const section of elements(config.render({}), 'section').slice(1)) {
+    assert.equal(commonInput(section, 'subagentModel').props.value, '')
+  }
   assert.equal(config.render({ view: 'summary' }), 'summary')
 
   nested[0]({ ...context, sessions: { list } })

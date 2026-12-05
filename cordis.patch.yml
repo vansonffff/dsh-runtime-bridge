@@ -1,3 +1,21 @@
 - insert:
     - id: dsh-runtime-bridge
       name: dsh-runtime-bridge
+    - id: tool-subagent-agy
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: agy
+        toolName: subagent_agy
+        maxDepth: provider-managed
+    - id: tool-subagent-codex
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: codex
+        toolName: subagent_codex
+        maxDepth: provider-managed
+    - id: tool-subagent-workbuddy
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: workbuddy
+        toolName: subagent_workbuddy
+        maxDepth: provider-managed

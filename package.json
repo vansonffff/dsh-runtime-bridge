@@ -1,18 +1,21 @@
 {
   "name": "dsh-runtime-bridge",
-  "version": "0.1.0-dev.8",
+  "version": "0.1.0-dev.9",
   "description": "DSH 多 CLI Runtime 统一编排层：AGY / Codex / WorkBuddy",
   "type": "module",
   "license": "UNLICENSED",
+  "icon": "./icon.svg",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
     "cordis.patch.yml",
+    "icon.svg",
     "README.md"
   ],
   "scripts": {
