@@ -241,7 +241,7 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(wing.props.fill, expectGradient(agyIcon, 'dsh-rb-agy-grad', ['#4285F4', '#EA4335', '#FBBC05', '#34A853']))
 
   const [rosette] = elements(icons.get('codex'), 'path')
-  assert.equal(rosette.props.fill, '#10A37F')
+  assert.equal(rosette.props.fill, 'currentColor')
   assert.match(rosette.props.d, /^M22\.282 9\.821a5\.985 /)
   assert.match(rosette.props.d, /l-2\.597 1\.5-2\.607-1\.5Z$/)
 
