@@ -31,7 +31,13 @@ const model = (slug, displayName) => ({
   hidden: false,
   isDefault: slug === 'fixture-sol',
   defaultReasoningEffort: 'medium',
-  supportedReasoningEfforts: [{ reasoningEffort: 'high', description: 'High' }],
+  supportedReasoningEfforts: [
+    { reasoningEffort: 'low', description: 'Fast' },
+    { reasoningEffort: 'medium', description: 'Balanced' },
+    { reasoningEffort: 'high', description: 'Deep' },
+    { reasoningEffort: 'xhigh', description: 'Deeper' },
+    ...(slug === 'fixture-sol' ? [{ reasoningEffort: 'ultra', description: 'Deepest' }] : []),
+  ],
 })
 const turn = (status, error) => ({ id: active.id, items: [], status, ...(error && { error }) })
 const event = (method, params) => notify(method, { threadId, turnId: active.id, ...params })

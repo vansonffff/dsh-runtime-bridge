@@ -58,7 +58,16 @@ test('模型发现完成双向握手、分页，并保留原生 slug 和 effort'
     ['fixture-astra', 'Fixture Astra', 'Fixture Astra', 'codex-runtime'],
   ])
   assert.equal(models[0].defaultReasoningEffort, 'medium')
-  assert.deepEqual(models[0].supportedReasoningEfforts, [{ reasoningEffort: 'high', description: 'High' }])
+  assert.deepEqual(models[0].reasoning, {
+    efforts: [
+      { id: 'low', name: 'Low', description: 'Fast' },
+      { id: 'medium', name: 'Medium', description: 'Balanced' },
+      { id: 'high', name: 'High', description: 'Deep' },
+      { id: 'xhigh', name: 'XHigh', description: 'Deeper' },
+      { id: 'ultra', name: 'Ultra', description: 'Deepest' },
+    ],
+    defaultEffort: 'medium',
+  })
   await assert.rejects(listModels({ command, timeoutMs: 1 }), /获取 Codex 模型超时/)
 })
 
@@ -78,9 +87,9 @@ test('调度器持久化线程 ID、热复用且切换模型，重启 worker 后
   assert.equal(first.at(-1).text, 'fixture-sol/high')
   assert.equal((await dispatcher.inspect(identity)).lastStatus, 'settled')
 
-  const second = await run('b', 'normal', { model: 'fixture-astra:medium' })
+  const second = await run('b', 'normal', { model: 'fixture-astra', reasoningEffort: 'xhigh' })
   assert.equal(second[0].mode, 'reuse')
-  assert.equal(second.at(-1).text, 'fixture-astra/medium')
+  assert.equal(second.at(-1).text, 'fixture-astra/xhigh')
   assert.equal(workers.length, 1)
 
   dispatcher.release(identity.sessionId)
@@ -91,6 +100,7 @@ test('调度器持久化线程 ID、热复用且切换模型，重启 worker 后
   const rows = await wire()
   assert.deepEqual(rows.map(row => row.method), ['thread/start', 'turn/start', 'turn/start', 'thread/resume', 'turn/start'])
   assert.equal(rows[0].pid, rows[2].pid)
+  assert.equal(rows[2].params.effort, 'xhigh')
   assert.deepEqual(rows[0].proxies, Array(6).fill(DEFAULT_PROXY_URL))
   assert.equal(rows[0].params.developerInstructions, '项目指令')
   assert.equal(rows[0].params.approvalPolicy, 'on-request')

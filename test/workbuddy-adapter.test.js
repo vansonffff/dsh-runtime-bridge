@@ -92,13 +92,18 @@ test('适配器标识、默认配置及 CLI 查找顺序', async t => {
 })
 
 test('模型列表发现、去重和缺失时兜底', async () => {
+  const reasoning = {
+    efforts: ['Minimal', 'Low', 'Medium', 'High', 'XHigh', 'Max'].map(name => ({ id: name.toLowerCase(), name })),
+    defaultEffort: 'medium',
+  }
   assert.deepEqual(await adapter.listModels({ command: fixture }), [
-    { provider: 'workbuddy-runtime', id: 'fixture-one', name: 'fixture-one', inputModalities: ['text'] },
-    { provider: 'workbuddy-runtime', id: 'custom-local:vendor/two', name: 'custom-local:vendor/two', inputModalities: ['text'] },
+    { provider: 'workbuddy-runtime', id: 'fixture-one', name: 'fixture-one', inputModalities: ['text'], reasoning },
+    { provider: 'workbuddy-runtime', id: 'custom-local:vendor/two', name: 'custom-local:vendor/two', inputModalities: ['text'], reasoning },
   ])
   const fallback = await listModels({ command: fixture + '.absent' })
   assert.deepEqual(fallback.map(model => model.id), DEFAULT_WORKBUDDY_MODELS)
   assert.ok(fallback.every(model => model.provider === 'workbuddy-runtime'))
+  assert.deepEqual(fallback.find(model => model.id === 'auto').reasoning, reasoning)
   assert.deepEqual(await listModels({ command: process.execPath }), fallback)
 })
 
@@ -154,8 +159,8 @@ test('编排器新建并持久化会话、复用进程、重启恢复及切换�
   const identity = { runtimeId: 'workbuddy', sessionId: 'dsh-test', workspace }
   let dispatcher = new OrchestratorDispatcher(registry, [adapter])
   t.after(() => dispatcher.close())
-  const dispatch = (id, model = 'fixture-one') => Array.fromAsync(dispatcher.runTurn({
-    ...identity, model, message: { id, content: 'inspect' }, runtimeOptions: { command: fixture, turnTimeoutMs: 2000 },
+  const dispatch = (id, model = 'fixture-one', reasoningEffort = 'medium') => Array.fromAsync(dispatcher.runTurn({
+    ...identity, model, reasoningEffort, message: { id, content: 'inspect' }, runtimeOptions: { command: fixture, turnTimeoutMs: 2000 },
   }))
 
   const first = await dispatch('one')
@@ -164,6 +169,7 @@ test('编排器新建并持久化会话、复用进程、重启恢复及切换�
   assert.equal(firstTurn.turn, 1)
   assert.equal(firstTurn.resume, null)
   assert.equal(firstTurn.model, 'fixture-one')
+  assert.equal(firstTurn.effort, 'medium')
   const location = await registry.locate(identity)
   const binding = await registry.read(location)
   assert.equal(binding.id, 'fixture-native')
@@ -190,7 +196,12 @@ test('编排器新建并持久化会话、复用进程、重启恢复及切换�
   assert.notEqual(fourth.pid, resumed.pid)
   assert.equal(fourth.model, 'fixture-two')
   assert.equal(fourth.resume, binding.id)
-  assert.equal((await registry.read(location)).turnCount, 4)
+  const fifth = JSON.parse(text(await dispatch('five', 'fixture-two', 'xhigh')))
+  assert.notEqual(fifth.pid, fourth.pid)
+  assert.equal(fifth.model, fourth.model)
+  assert.equal(fifth.effort, 'xhigh')
+  assert.equal(fifth.resume, binding.id)
+  assert.equal((await registry.read(location)).turnCount, 5)
 })
 
 test('思考、工具和正文按顺序输出，完整帧仅补齐未发送的正文', async t => {

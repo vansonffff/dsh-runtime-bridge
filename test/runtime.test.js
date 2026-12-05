@@ -51,7 +51,11 @@ test('ModelCatalog 缓存、并发去重、配置切换失效与失败回退', a
   const catalog = new ModelCatalog(async opts => {
     calls += 1
     if (failNext) throw new Error('network error')
-    return [{ provider: 'agy-runtime', id: 'm-' + opts.proxyUrl, name: 'Model ' + opts.proxyUrl }]
+    return [{
+      provider: 'agy-runtime', id: 'm-' + opts.proxyUrl, name: 'Model ' + opts.proxyUrl,
+      context: { contextWindow: 400000 },
+      reasoning: { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' },
+    }]
   }, 60_000)
 
   const [a, b] = await Promise.all([
@@ -61,12 +65,15 @@ test('ModelCatalog 缓存、并发去重、配置切换失效与失败回退', a
   assert.equal(calls, 1)
   assert.deepEqual(a, b)
   assert.equal(catalog.findName('m-p1'), 'Model p1')
+  assert.deepEqual(catalog.find('m-p1'), a[0])
+  assert.equal(catalog.find('m-p1', { proxyUrl: 'p2' }), undefined)
 
   const c = await catalog.list({ proxyUrl: 'p2' })
   assert.equal(calls, 2)
   assert.equal(c[0].id, 'm-p2')
 
   catalog.invalidate()
+  assert.equal(catalog.find('m-p1'), undefined)
   failNext = true
   await assert.rejects(catalog.list({ proxyUrl: 'p1' }), /network error/)
 })

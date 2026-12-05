@@ -85,10 +85,37 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   })
   const models = async provider => (await ctx.llm.listModels(provider + '-runtime')).map(model => model.id)
   assert.deepEqual(await Promise.all(['agy', 'codex', 'workbuddy'].map(models)), [
-    ['fixture-high', 'fixture-low'], ['fixture-sol', 'fixture-astra'], ['fixture-one', 'custom-local:vendor/two'],
+    ['fixture', 'fixture-chat'], ['fixture-sol', 'fixture-astra'], ['fixture-one', 'custom-local:vendor/two'],
   ])
   assert.ok(['agy', 'codex', 'workbuddy'].every(id => updates.includes(id + '-runtime')), '三路模型均后台预热')
   assert.deepEqual([...commands.keys()], ['runtime-status', 'runtime-new', 'runtime', 'agy-status', 'agy-new'])
+
+  for (const [runtime, model, reasoningEffort, defaultEffort, efforts] of [
+    ['agy', 'fixture', 'low', 'high', ['low', 'medium', 'high', 'xhigh']],
+    ['agy', 'fixture-high', 'high', 'high', ['high']],
+    ['codex', 'fixture-sol', 'ultra', 'medium', ['low', 'medium', 'high', 'xhigh', 'ultra']],
+    ['codex', 'fixture-astra', 'xhigh', 'medium', ['low', 'medium', 'high', 'xhigh']],
+    ['workbuddy', 'fixture-one', 'max', 'medium', ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']],
+  ]) {
+    const provider = runtime + '-runtime'
+    const info = await ctx.llm.resolveModelInfo(provider, model)
+    assert.equal(info.id, model)
+    assert.deepEqual(info.context, { contextWindow: 500000 })
+    assert.deepEqual(info.reasoning.efforts.map(effort => effort.id), efforts)
+    assert.equal(info.reasoning.defaultEffort, defaultEffort)
+    const config = { provider, model, reasoningEffort }
+    assert.deepEqual(await ctx.llm.resolveCallConfig(config), config)
+    assert.equal((await ctx.llm.resolveCallConfig({ provider, model })).reasoningEffort, defaultEffort)
+  }
+  assert.equal((await ctx.llm.resolveModelInfo('agy-runtime', 'fixture-chat')).reasoning, undefined)
+  for (const [provider, model, reasoningEffort] of [
+    ['agy-runtime', 'fixture-chat', 'low'],
+    ['agy-runtime', 'fixture-high', 'low'],
+    ['codex-runtime', 'fixture-astra', 'ultra'],
+    ['workbuddy-runtime', 'fixture-one', 'ultra'],
+  ]) {
+    await assert.rejects(ctx.llm.resolveCallConfig({ provider, model, reasoningEffort }), { code: 'UNSUPPORTED_REASONING_EFFORT' })
+  }
 
   const projection = projections.get('dshRuntimeBridge')
   assert.equal(projection.stateVersion, 1)
@@ -97,18 +124,18 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   assert.equal(projection.stateSchema.safeParse('unknown').success, false)
   assert.notEqual(projection.wire.summary, false)
 
-  const stream = (runtime, model, prompt, history = []) => Array.fromAsync(ctx.llm.stream({
-    provider: runtime + '-runtime', model, sessionId: agent.session.id,
+  const stream = (runtime, model, prompt, history = [], reasoningEffort) => Array.fromAsync(ctx.llm.stream({
+    provider: runtime + '-runtime', model, reasoningEffort, sessionId: agent.session.id,
     messages: [...history, { id: 'main-' + prompt, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: prompt }] }],
   }))
   let state = projection.init()
-  for (const [runtime, model, prompt] of [
-    ['agy', 'fixture-high', 'main'],
-    ['codex', 'fixture-astra', 'normal'],
-    ['workbuddy', 'fixture-one', 'result only'],
+  for (const [runtime, model, prompt, effort, expected] of [
+    ['agy', 'fixture', 'main', 'low', /low\/selected/],
+    ['codex', 'fixture-astra', 'normal', 'xhigh', /fixture-astra\/xhigh/],
+    ['workbuddy', 'fixture-one', 'inspect', 'max', /"effort":"max"/],
   ]) {
-    const chunks = await stream(runtime, model, prompt)
-    assert.ok(text(chunks))
+    const chunks = await stream(runtime, model, prompt, [], effort)
+    assert.match(text(chunks), expected)
     state = projection.apply(state, {
       type: 'assistant/message',
       data: { message: { content: chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block) } },

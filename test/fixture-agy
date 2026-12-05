@@ -6,7 +6,11 @@ if (process.argv[2] === 'models') {
     console.error('missing HTTPS_PROXY')
     process.exit(1)
   }
-  console.log('fixture-high\tFixture High\nfixture-low\tFixture Low')
+  console.log([
+    'fixture-xhigh\tFixture (XHigh)', 'fixture-low\tFixture (Low)',
+    'fixture-high\tFixture (High)', 'fixture-medium\tFixture (Medium)',
+    'fixture-chat\tFixture Chat',
+  ].join('\n'))
   process.exit(0)
 }
 
@@ -22,7 +26,7 @@ const option = () => ({
   name: 'Effort',
   type: 'select',
   currentValue: model,
-  options: ['high', 'low'].map(value => ({ name: value, value })),
+  options: ['low', 'medium', 'high', 'xhigh'].map(value => ({ name: value, value })),
 })
 const modeOption = () => ({
   id: 'mode',

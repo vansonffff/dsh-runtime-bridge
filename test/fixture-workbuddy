@@ -66,6 +66,7 @@ createInterface({ input: process.stdin }).on('line', line => {
         turn,
         resume: resume ?? null,
         model: option('--model'),
+        effort: option('--effort') ?? null,
         permission: option('--permission-mode'),
         settings: JSON.parse(option('--settings') ?? 'null'),
         mcpConfig: JSON.parse(option('--mcp-config') ?? 'null'),
