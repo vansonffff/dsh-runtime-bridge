@@ -133,11 +133,32 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
     locale: { bind: () => key => key, register: (_ns, value) => { dictionaries = value; return () => {} } },
     effect: start => effects.push(start()),
     inject(names, callback) {
-      assert.deepEqual([...names], ['sessions'])
-      nested.push(callback)
+      const key = [...names].join(',')
+      assert.ok(key === 'remote' || key === 'sessions', '意外的子注入：' + key)
+      nested.push([key, callback])
     },
   }
   plugin.apply(context)
+  const nestedMap = new Map(nested)
+  assert.ok(nestedMap.has('remote') && nestedMap.has('sessions'))
+  nestedMap.get('remote')({
+    ...context,
+    remote: {
+      session: {
+        modelCatalog: async () => ({
+          ok: true,
+          value: {
+            groups: [
+              { id: 'agy-runtime', models: [{ id: 'fixture-low', name: 'Fixture Low' }] },
+              { id: 'codex-runtime', models: [{ id: 'fixture-astra', name: 'Fixture Astra' }] },
+              { id: 'workbuddy-runtime', models: [{ id: 'custom-local:test/model', name: 'custom-local:test/model' }] },
+            ],
+          },
+        }),
+      },
+    },
+  })
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(slots.size, 1)
   const config = mount(slots.get('plugins.bundle.config').component)
   assert.equal(config.render({ view: 'summary' }), 'summary')
@@ -146,8 +167,9 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   const [common, agy, codex, workbuddy] = elements(page, 'section')
   const [skillsMode] = elements(common, 'select')
   const hubInput = elements(common, 'input').filter(input => input.props.type === 'text').at(-1)
-  const commonInput = (section, key) => elements(section, 'label').find(label => label.props.key === key)
-    .children.find(child => child?.type === 'input')
+  const commonControl = (section, key, type = 'input') => elements(section, 'label').find(label => label.props.key === key)
+    .children.find(child => child?.type === type)
+  const commonInput = (section, key) => commonControl(section, key, 'input')
   const handoff = commonInput(common, 'enableRuntimeHandoff')
   const idle = commonInput(common, 'idleTimeoutMinutes')
   assert.equal(handoff.props.type, 'checkbox')
@@ -169,16 +191,18 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(elements(agy, 'input').find(input => input.props.type === 'text').props.value, '')
   assert.equal(elements(codex, 'input').find(input => input.props.type === 'text').props.value, 'http://127.0.0.1:7897')
   assert.equal(elements(workbuddy, 'input').find(input => input.props.type === 'text').props.value, '')
-  assert.equal(dictionaries.zh.subagentModel, '子代理默认模型（留空自动选择）')
-  assert.match(dictionaries.en.subagentModel, /automatic selection/)
+  assert.equal(dictionaries.zh.subagentModel, '子代理默认模型')
+  assert.equal(dictionaries.en.subagentModel, 'Default subagent model')
   for (const dictionary of Object.values(dictionaries)) {
     for (const command of ['/agy', '/codex', '/workbuddy', '/runtime']) assert.ok(dictionary.commands.includes(command))
   }
   const subagentModels = { agy: 'fixture-low', codex: 'fixture-astra', workbuddy: 'custom-local:test/model' }
   for (const section of [agy, codex, workbuddy]) {
-    const input = commonInput(section, 'subagentModel')
-    assert.equal(input.props.value, '')
-    input.props.onChange({ target: { value: ' ' + subagentModels[section.props.key] + ' ' } })
+    const select = commonControl(section, 'subagentModel', 'select')
+    assert.equal(select.props.value, '')
+    const optionValues = Array.from(elements(select, 'option'), option => option.props.value)
+    assert.deepEqual(optionValues, ['', subagentModels[section.props.key]])
+    select.props.onChange({ target: { value: subagentModels[section.props.key] } })
   }
   elements(codex, 'input')[0].props.onChange({ target: { checked: false } })
   skillsMode.props.onChange({ target: { value: 'manual' } })
@@ -211,7 +235,7 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(commonInput(updated, 'enableRuntimeHandoff').props.checked, false)
   assert.equal(commonInput(updated, 'idleTimeoutMinutes').props.value, 0)
   for (const section of elements(page, 'section').slice(1)) {
-    assert.equal(commonInput(section, 'subagentModel').props.value, subagentModels[section.props.key])
+    assert.equal(commonControl(section, 'subagentModel', 'select').props.value, subagentModels[section.props.key])
   }
   await elements(config.render({}), 'button')[1].props.onClick()
   assert.ok(writes[1].ops.every(op => op.op === 'unset'))
@@ -225,11 +249,11 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(commonInput(restored, 'enableRuntimeHandoff').props.checked, true)
   assert.equal(commonInput(restored, 'idleTimeoutMinutes').props.value, 15)
   for (const section of elements(config.render({}), 'section').slice(1)) {
-    assert.equal(commonInput(section, 'subagentModel').props.value, '')
+    assert.equal(commonControl(section, 'subagentModel', 'select').props.value, '')
   }
   assert.equal(config.render({ view: 'summary' }), 'summary')
 
-  nested[0]({ ...context, sessions: { list } })
+  nestedMap.get('sessions')({ ...context, sessions: { list } })
   const slot = slots.get('sidebar.session.row.leading')
   assert.equal(slot.options.id, 'dsh-runtime-bridge-mark')
   assert.equal(slot.options.order, 5)
