@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { createInterface } from 'node:readline'
+
+const args = process.argv.slice(2)
+const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined
+const proxyKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'ALL_PROXY', 'all_proxy']
+const inheritedProxy = Object.fromEntries(proxyKeys.flatMap(key => process.env[key] ? [[key, process.env[key]]] : []))
+const bundled = process.argv[1].split('/').includes('WorkBuddy.app')
+assert.equal(process.env.CODEBUDDY_FORCE_LITE_WB_BUNDLE, bundled ? '1' : undefined)
+
+if (args[0] === '--help') {
+  console.log('  --model <model>  Model ID. Currently supported: (fixture-one, custom-local:vendor/two, fixture-one)')
+  process.exit(0)
+}
+
+assert.deepEqual(args.slice(0, 6), [
+  '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages',
+])
+assert.equal(args.includes('--strict-mcp-config'), false)
+
+const resume = option('--resume')
+const id = resume ?? 'fixture-native'
+const send = value => process.stdout.write(JSON.stringify(value) + '\n')
+const stream = event => send({ type: 'stream_event', session_id: id, event })
+const delta = (index, delta) => ({ type: 'content_block_delta', index, delta })
+const assistant = (messageId, content) => send({ type: 'assistant', message: { id: messageId, content } })
+const text = value => ({ type: 'text', text: value })
+const result = value => send({ type: 'result', subtype: 'success', session_id: id, result: value })
+const toolUse = { type: 'tool_use', id: 'call-1', name: 'Read', input: { path: '/tmp/example' } }
+const toolResult = { type: 'tool_result', tool_use_id: toolUse.id, content: '工具正文' }
+let turn = 0
+
+function finish(approved) {
+  send({ type: 'user', message: { role: 'user', content: [toolResult] } })
+  send(toolResult)
+  stream({ type: 'message_start', message: { id: 'answer' } })
+  stream(delta(0, { type: 'text_delta', text: '回' }))
+  send(delta(0, { type: 'text_delta', text: '复' }))
+  assistant('answer', [text('回复。'), text(approved ? '允许' : '拒绝')])
+  result('回复。')
+}
+
+createInterface({ input: process.stdin }).on('line', line => {
+  const event = JSON.parse(line)
+  if (event.type === 'control_response') {
+    const { request_id, subtype, response } = event.response
+    assert.notEqual(request_id, 'cancelled')
+    assert.equal(request_id, 'approval')
+    assert.equal(subtype, 'success')
+    assert.equal(response.behavior, response.allowed ? 'allow' : 'deny')
+    if (response.allowed) assert.deepEqual(response.updatedInput, toolUse.input)
+    finish(response.allowed)
+    return
+  }
+
+  assert.equal(event.type, 'user')
+  assert.equal(event.message.role, 'user')
+  const content = event.message.content
+  const input = Array.isArray(content) ? content.map(block => block.text).join('') : content
+  if (++turn === 1) send({ type: 'system', subtype: 'init', session_id: id })
+  switch (input) {
+    case 'inspect': {
+      const details = JSON.stringify({
+        pid: process.pid,
+        turn,
+        resume: resume ?? null,
+        model: option('--model'),
+        permission: option('--permission-mode'),
+        settings: JSON.parse(option('--settings') ?? 'null'),
+        mcpConfig: JSON.parse(option('--mcp-config') ?? 'null'),
+        prompt: option('--append-system-prompt') ?? null,
+        dirs: args.flatMap((arg, index) => arg === '--add-dir' ? [args[index + 1]] : []),
+        proxy: inheritedProxy,
+        lite: process.env.CODEBUDDY_FORCE_LITE_WB_BUNDLE,
+        path: process.env.PATH,
+      })
+      assistant('inspect', [text(details)])
+      return result(details)
+    }
+    case 'wait':
+      return assistant('wait', [{ type: 'thinking', thinking: '等待取消' }])
+    case 'silent':
+      return
+    case 'exit':
+      process.exitCode = 2
+      return process.stderr.write('fixture stderr detail\n', () => process.exit(2))
+    case 'auth exit':
+      return process.stderr.write('Authentication required.\n', () => process.exit(2))
+    case 'protocol error':
+      return send({ type: 'error', error: '本地初始化失败' })
+    case 'fail':
+      return send({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['任务出错'] })
+    case 'auth error':
+      return send({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Authentication required. Please use /login command to sign in to your account'] })
+    case 'result only':
+      return result('仅最终正文')
+    case 'permission':
+      return send({ type: 'permission_request', request_id: 'approval', tool_name: 'Read', tool_use_id: toolUse.id, input: toolUse.input })
+    case 'cancel permission':
+      send({ type: 'control_request', request_id: 'cancelled', request: { subtype: 'can_use_tool', tool_name: 'Read' } })
+      return send({ type: 'control_cancel_request', request_id: 'cancelled' })
+    default:
+      stream({ type: 'message_start', message: { id: 'reason' } })
+      stream(delta(0, { type: 'thinking_delta', thinking: '思考' }))
+      assistant('reason', [{ type: 'thinking', thinking: '思考' }])
+      stream({ type: 'content_block_start', index: 1, content_block: toolUse })
+      assistant('reason', [toolUse])
+      return send({
+        type: 'control_request', request_id: 'approval',
+        request: { subtype: 'can_use_tool', tool_name: 'Read', tool_use_id: toolUse.id, input: toolUse.input, blocked_path: toolUse.input.path },
+      })
+  }
+})

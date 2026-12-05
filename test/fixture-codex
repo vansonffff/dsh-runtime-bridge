@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict'
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+const args = process.argv.slice(2)
+assert.deepEqual(args.slice(-2), ['app-server', '--stdio'])
+for (let index = 0; index < args.length - 2; index += 2) {
+  assert.equal(args[index], '-c')
+  assert.match(args[index + 1], /^(sandbox_workspace_write\.writable_roots|mcp_servers\.magpie\.url)=/)
+}
+const send = message => process.stdout.write(JSON.stringify(message) + '\n')
+const notify = (method, params) => send({ method, params })
+const threadId = 'fixture-thread'
+const cwd = process.cwd()
+const stateFile = join(cwd, 'fixture-codex-thread')
+const wireFile = join(cwd, 'fixture-codex-wire.jsonl')
+let initialized = false
+let ready = false
+let opened = false
+let turnCount = 0
+let active
+const approvals = new Map()
+
+const model = (slug, displayName) => ({
+  id: slug + '-catalog-id',
+  model: slug,
+  displayName,
+  description: 'Fixture model',
+  hidden: false,
+  isDefault: slug === 'fixture-sol',
+  defaultReasoningEffort: 'medium',
+  supportedReasoningEfforts: [{ reasoningEffort: 'high', description: 'High' }],
+})
+const turn = (status, error) => ({ id: active.id, items: [], status, ...(error && { error }) })
+const event = (method, params) => notify(method, { threadId, turnId: active.id, ...params })
+
+function complete(status, error) {
+  notify('turn/completed', { threadId, turn: turn(status, error) })
+  active = undefined
+}
+
+function ask(id, method, params) {
+  approvals.set(id, method)
+  send({ id, method, params: { threadId, turnId: active.id, itemId: String(id), startedAtMs: 1, ...params } })
+}
+
+function finishReply() {
+  const text = [active.model, active.effort, ...active.decisions.values()].join('/')
+  event('item/agentMessage/delta', { itemId: 'reply', delta: text })
+  event('item/completed', { item: { id: 'reply', type: 'agentMessage', text }, completedAtMs: 2 })
+  complete('completed')
+}
+
+createInterface({ input: process.stdin }).on('line', line => {
+  const { jsonrpc, id, method, params, result } = JSON.parse(line)
+  assert.equal(jsonrpc, '2.0')
+  const reply = value => send({ id, result: value })
+  if (method === 'initialize') {
+    assert.equal(initialized, false)
+    assert.deepEqual(params, { clientInfo: { name: 'dsh-runtime-bridge', version: '0.1.0' }, capabilities: {} })
+    initialized = true
+    return reply({ codexHome: cwd, platformFamily: 'unix', platformOs: 'macos', userAgent: 'fixture' })
+  }
+  if (method === 'initialized') {
+    assert.equal(initialized, true)
+    assert.equal(ready, false)
+    assert.equal(id, undefined)
+    assert.equal(params, undefined)
+    ready = true
+    return
+  }
+  assert.equal(ready, true)
+  if (method === 'model/list') {
+    assert.deepEqual(params, params.cursor ? { cursor: 'second' } : {})
+    return reply(params.cursor
+      ? { data: [model('fixture-astra', 'Fixture Astra')], nextCursor: null }
+      : { data: [model('fixture-sol', 'Fixture Sol')], nextCursor: 'second' })
+  }
+
+  if (method === 'thread/start' || method === 'thread/resume') {
+    assert.equal(opened, false)
+    assert.equal(params.cwd, cwd)
+    assert.equal(params.approvalsReviewer, 'user')
+    assert.ok(['read-only', 'workspace-write', 'danger-full-access'].includes(params.sandbox))
+    assert.ok(['untrusted', 'on-request'].includes(params.approvalPolicy))
+    if (method === 'thread/start') {
+      assert.equal(params.ephemeral, false)
+      assert.equal(params.threadId, undefined)
+      writeFileSync(stateFile, threadId)
+    } else {
+      assert.equal(existsSync(stateFile), true)
+      assert.equal(params.threadId, threadId)
+      assert.equal(params.excludeTurns, true)
+    }
+    opened = true
+    appendFileSync(wireFile, JSON.stringify({
+      pid: process.pid, method, params, args,
+      proxies: [process.env.HTTP_PROXY, process.env.HTTPS_PROXY, process.env.ALL_PROXY,
+        process.env.http_proxy, process.env.https_proxy, process.env.all_proxy],
+    }) + '\n')
+    const thread = {
+      id: threadId, sessionId: 'fixture-session', projectId: null, preview: '', cwd, modelProvider: 'openai',
+      source: 'appServer', ephemeral: false, cliVersion: '0.166.0', createdAt: 1, updatedAt: 1,
+      status: { type: 'idle' }, turns: [],
+    }
+    if (method === 'thread/start') notify('thread/started', { thread })
+    const sandbox = { 'read-only': 'readOnly', 'workspace-write': 'workspaceWrite', 'danger-full-access': 'dangerFullAccess' }
+    return reply({
+      thread, model: 'fixture-sol', modelProvider: 'openai', cwd, approvalPolicy: params.approvalPolicy,
+      approvalsReviewer: 'user', sandbox: { type: sandbox[params.sandbox] },
+    })
+  }
+
+  assert.equal(opened, true)
+  if (method === 'turn/start') {
+    assert.equal(active, undefined)
+    assert.equal(params.threadId, threadId)
+    assert.ok(params.input.length)
+    for (const input of params.input) {
+      assert.deepEqual(input, { type: 'text', text: input.text })
+      assert.equal(typeof input.text, 'string')
+    }
+    const prompt = params.input.at(-1).text
+    active = { id: 'turn-' + ++turnCount, model: params.model, effort: params.effort, decisions: new Map() }
+    appendFileSync(wireFile, JSON.stringify({ pid: process.pid, method, params }) + '\n')
+    notify('turn/started', { threadId, turn: turn('inProgress') })
+    if (prompt === 'early-cancel') return setTimeout(() => reply({ turn: turn('inProgress') }), 150)
+    // 真实传输可先发通知再回 turn/start。还要过滤同线程的陈旧轮次。
+    event('item/reasoning/summaryTextDelta', { itemId: 'reasoning', summaryIndex: 0, delta: '推理摘要' })
+    event('item/agentMessage/delta', { turnId: 'old-turn', itemId: 'old', delta: '过期正文' })
+    reply({ turn: turn('inProgress') })
+    if (prompt === 'crash') {
+      console.error('fixture: process exited unexpectedly')
+      process.exitCode = 9
+      return process.stdin.destroy()
+    }
+    if (prompt === 'fail') {
+      console.error('fixture: execution failed')
+      const error = { message: '模型拒绝执行' }
+      event('error', { error, willRetry: false })
+      return complete('failed', error)
+    }
+    if (prompt === 'approval' || prompt === 'cancel') {
+      const item = { id: '101', type: 'commandExecution', command: 'ls -la', cwd, status: 'inProgress', commandActions: [] }
+      event('item/reasoning/textDelta', { itemId: 'reasoning', contentIndex: 0, delta: '推理正文' })
+      event('item/started', { item, startedAtMs: 1 })
+      ask(101, 'item/commandExecution/requestApproval', { command: item.command, cwd, reason: '检查工作目录' })
+      if (prompt === 'cancel') return
+      ask('file-102', 'item/fileChange/requestApproval', { grantRoot: cwd, reason: '写入文件' })
+      return ask('perm-103', 'item/permissions/requestApproval', { cwd, permissions: { network: { enabled: true } } })
+    }
+    return finishReply()
+  }
+
+  if (method === 'turn/interrupt') {
+    assert.deepEqual(params, { threadId, turnId: active.id })
+    appendFileSync(wireFile, JSON.stringify({ method, params }) + '\n')
+    reply({})
+    return complete('interrupted')
+  }
+
+  assert.equal(method, undefined)
+  const approvalMethod = approvals.get(id)
+  assert.ok(approvalMethod)
+  approvals.delete(id)
+  if (approvalMethod === 'item/permissions/requestApproval') {
+    assert.deepEqual(result, { permissions: { network: { enabled: true } }, scope: 'turn' })
+    active.decisions.set(id, 'allow-turn')
+  } else {
+    assert.deepEqual(result, { decision: result.decision })
+    assert.ok(['accept', 'decline', 'cancel'].includes(result.decision))
+    if (result.decision === 'cancel') return
+    active.decisions.set(id, result.decision)
+  }
+  notify('serverRequest/resolved', { threadId, requestId: id })
+  if (approvals.size === 0) {
+    event('item/completed', {
+      item: { id: '101', type: 'commandExecution', command: 'ls -la', cwd, status: 'completed', commandActions: [] },
+      completedAtMs: 2,
+    })
+    finishReply()
+  }
+})

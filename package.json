@@ -1,7 +1,7 @@
 {
   "name": "dsh-runtime-bridge",
-  "version": "0.1.0-dev.4",
-  "description": "在 DSH 原生对话中使用 Antigravity CLI",
+  "version": "0.1.0-dev.7",
+  "description": "DSH 多 CLI Runtime 统一编排层：AGY / Codex / WorkBuddy",
   "type": "module",
   "license": "UNLICENSED",
   "main": "./lib/index.js",
@@ -40,11 +40,11 @@
     },
     "client": {
       "platform": "web",
-      "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-session"
       ]
     },
     "compatibility": {
