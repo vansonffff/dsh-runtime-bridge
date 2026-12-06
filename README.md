@@ -71,7 +71,7 @@
 三种执行模式的实际映射：
 
 - AGY：`--sandbox` 控制沙箱，执行模式通过会话模式配置切换。
-- Codex：`default` 为只读沙箱 + `untrusted` 审批；其余模式下沙箱为 `workspace-write`，关闭沙箱时为 `danger-full-access`，审批为 `on-request`。
+- Codex：`default` 为只读沙箱 + `untrusted` 审批；其余模式下沙箱为 `workspace-write`，关闭沙箱时为 `danger-full-access`，审批为 `never`（不向用户弹审批；模型声明的提权请求不再获批，需要越界的命令会失败）。
 - WorkBuddy：`--permission-mode` 取 `acceptEdits`、`auto` 或 `default`，沙箱通过 `--settings` 传递。
 
 早期版本写在 AGY 分组之外的扁平字段（`proxyUrl`、`command`、`mode`、`sandbox`、`includeDefaultCustomizations`）仍可读取，新建配置请使用分组字段。

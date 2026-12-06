@@ -103,7 +103,7 @@ test('调度器持久化线程 ID、热复用且切换模型，重启 worker 后
   assert.equal(rows[2].params.effort, 'xhigh')
   assert.deepEqual(rows[0].proxies, Array(6).fill(DEFAULT_PROXY_URL))
   assert.equal(rows[0].params.developerInstructions, '项目指令')
-  assert.equal(rows[0].params.approvalPolicy, 'on-request')
+  assert.equal(rows[0].params.approvalPolicy, 'never')
   assert.equal(rows[0].params.sandbox, 'workspace-write')
   assert.equal(rows[3].params.threadId, 'fixture-thread')
   assert.equal(rows[3].params.developerInstructions, '项目指令')
@@ -119,7 +119,7 @@ test('执行模式按 schema 映射，空代理清除所有代理变量', { time
   }
   const rows = (await wire()).filter(row => row.method.startsWith('thread/'))
   assert.deepEqual(rows.map(row => [row.params.sandbox, row.params.approvalPolicy]), [
-    ['workspace-write', 'on-request'], ['danger-full-access', 'on-request'], ['read-only', 'untrusted'],
+    ['workspace-write', 'never'], ['danger-full-access', 'never'], ['read-only', 'untrusted'],
   ])
   for (const row of rows) assert.deepEqual(row.proxies, Array(6).fill(null))
 })

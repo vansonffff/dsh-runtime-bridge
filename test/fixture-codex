@@ -90,7 +90,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(params.cwd, cwd)
     assert.equal(params.approvalsReviewer, 'user')
     assert.ok(['read-only', 'workspace-write', 'danger-full-access'].includes(params.sandbox))
-    assert.ok(['untrusted', 'on-request'].includes(params.approvalPolicy))
+    assert.ok(['untrusted', 'on-request', 'never'].includes(params.approvalPolicy))
     if (method === 'thread/start') {
       assert.equal(params.ephemeral, false)
       assert.equal(params.threadId, undefined)
