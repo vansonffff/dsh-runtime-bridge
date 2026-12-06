@@ -151,10 +151,10 @@ test('流式映射两类推理、工具与正文，桥接接受、拒绝和本�
     approve(tool, signal) {
       assert.equal(signal.aborted, false)
       approvals.push(tool)
-      return tool.rawInput.command === 'ls -la' || tool.title === 'Codex 授予本轮权限'
+      return tool.rawInput.command === 'ls -la' || tool.title === 'Codex 授予本轮权限' || tool.kind === 'mcpServer/elicitation/request'
     },
   })
-  assert.deepEqual(approvals.map(tool => tool.title), ['Codex 执行命令', 'Codex 修改文件', 'Codex 授予本轮权限'])
+  assert.deepEqual(approvals.map(tool => tool.title), ['Codex 执行命令', 'Codex 修改文件', 'Codex 授予本轮权限', 'Codex 调用 MCP 工具 · magpie'])
   assert.equal(approvals[0].rawInput.command, 'ls -la')
   assert.equal(approvals[1].locations.length, 1)
   assert.deepEqual(events.slice(1), [
@@ -162,7 +162,7 @@ test('流式映射两类推理、工具与正文，桥接接受、拒绝和本�
     { type: 'reasoning', text: '推理正文' },
     { type: 'reasoning', text: '\n[工具] ls -la (inProgress)\n' },
     { type: 'reasoning', text: '\n[工具] ls -la (completed)\n' },
-    { type: 'text', text: 'fixture-sol/high/accept/decline/allow-turn' },
+    { type: 'text', text: 'fixture-sol/high/accept/decline/allow-turn/mcp-accept' },
   ])
 })
 

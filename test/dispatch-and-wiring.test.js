@@ -321,7 +321,7 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
     return result.output[0].text
   }
   assert.match(await childText(agyChild), /^low\/selected/)
-  assert.equal(await childText(codexChild), 'fixture-astra//accept/accept/allow-turn')
+  assert.equal(await childText(codexChild), 'fixture-astra//accept/accept/allow-turn/mcp-accept')
   assert.match(await childText(workbuddyPermission), /允许/)
   const childDetails = JSON.parse(await childText(workbuddyChild))
   assert.equal(childDetails.model, 'custom-local:vendor/two')

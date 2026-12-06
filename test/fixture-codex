@@ -155,7 +155,8 @@ createInterface({ input: process.stdin }).on('line', line => {
       ask(101, 'item/commandExecution/requestApproval', { command: item.command, cwd, reason: '检查工作目录' })
       if (prompt === 'cancel') return
       ask('file-102', 'item/fileChange/requestApproval', { grantRoot: cwd, reason: '写入文件' })
-      return ask('perm-103', 'item/permissions/requestApproval', { cwd, permissions: { network: { enabled: true } } })
+      ask('perm-103', 'item/permissions/requestApproval', { cwd, permissions: { network: { enabled: true } } })
+      return ask('mcp-104', 'mcpServer/elicitation/request', { turnId: null, serverName: 'magpie', mode: 'form', message: '允许调用元典 MCP 检索工具？', requestedSchema: { type: 'object', properties: {} }, _meta: null })
     }
     return finishReply()
   }
@@ -174,6 +175,9 @@ createInterface({ input: process.stdin }).on('line', line => {
   if (approvalMethod === 'item/permissions/requestApproval') {
     assert.deepEqual(result, { permissions: { network: { enabled: true } }, scope: 'turn' })
     active.decisions.set(id, 'allow-turn')
+  } else if (approvalMethod === 'mcpServer/elicitation/request') {
+    assert.deepEqual(result, { action: 'accept', content: {}, _meta: null })
+    active.decisions.set(id, 'mcp-accept')
   } else {
     assert.deepEqual(result, { decision: result.decision })
     assert.ok(['accept', 'decline', 'cancel'].includes(result.decision))
