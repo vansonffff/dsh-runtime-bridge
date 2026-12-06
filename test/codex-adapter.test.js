@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -126,7 +126,14 @@ test('执行模式按 schema 映射，空代理清除所有代理变量', { time
 
 test('app-server 通过配置覆盖接收技能根目录与 Magpie，地址变化后恢复线程', async t => {
   const { run, wire } = await setup(t)
-  const addDirs = ['/shared/skills root', 'relative', '/shared/skills root']
+  // 只有真实目录能进 Codex 的可写根：非目录（app.asar 内部路径此类）会让 Seatbelt 启动失败。
+  const root = await mkdtemp(join(tmpdir(), 'codex-adddirs-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const skillDir = join(root, 'skills')
+  const filePath = join(root, 'not-a-dir.txt')
+  await mkdir(skillDir)
+  await writeFile(filePath, 'x')
+  const addDirs = [skillDir, filePath, 'relative', skillDir]
   const url = 'http://127.0.0.1:3425/mcp/magpie/hub'
   const options = { addDirs, mcpHubUrl: url }
   assert.equal((await run('a', 'normal', options))[0].mode, 'new')
@@ -134,7 +141,7 @@ test('app-server 通过配置覆盖接收技能根目录与 Magpie，地址变�
   assert.equal((await run('c', 'normal', { ...options, mcpHubUrl: ' ' }))[0].mode, 'resume')
   assert.equal((await run('d', 'normal', { mcpHubUrl: '' }))[0].mode, 'resume')
   const threads = (await wire()).filter(row => row.method.startsWith('thread/'))
-  const dirs = ['-c', 'sandbox_workspace_write.writable_roots=["/shared/skills root"]']
+  const dirs = ['-c', `sandbox_workspace_write.writable_roots=${JSON.stringify([skillDir])}`]
   assert.deepEqual(threads.map(row => row.args), [
     [...dirs, '-c', `mcp_servers.magpie.url=${JSON.stringify(url)}`, 'app-server', '--stdio'],
     [...dirs, 'app-server', '--stdio'],

@@ -45,6 +45,8 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   let workspaceRequests = 0
   ctx.provide('workingDirectory', { ensure: async () => { workspaceRequests++; return workspace } })
   const skillRoot = join(root, 'shared/skills')
+  // 技能根需是真实目录：Codex 只把真实目录纳入 Sandbox 可写根（非目录会让 Seatbelt 启动失败）。
+  await mkdir(skillRoot, { recursive: true })
   ctx.provide('skills', { snapshot({ cwd, scope }) {
     assert.ok([workspace, childWorkspace].includes(cwd))
     assert.equal(scope, agent)
