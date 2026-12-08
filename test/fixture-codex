@@ -125,8 +125,16 @@ createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(params.threadId, threadId)
     assert.ok(params.input.length)
     for (const input of params.input) {
-      assert.deepEqual(input, { type: 'text', text: input.text })
-      assert.equal(typeof input.text, 'string')
+      if (input.type === 'localImage') {
+        assert.deepEqual(input, { type: 'localImage', path: input.path })
+        assert.equal(typeof input.path, 'string')
+      } else if (input.type === 'image') {
+        assert.deepEqual(input, { type: 'image', url: input.url })
+        assert.equal(typeof input.url, 'string')
+      } else {
+        assert.deepEqual(input, { type: 'text', text: input.text })
+        assert.equal(typeof input.text, 'string')
+      }
     }
     const prompt = params.input.at(-1).text
     active = { id: 'turn-' + ++turnCount, model: params.model, effort: params.effort, decisions: new Map() }

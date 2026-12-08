@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import {
   CodexAdapter, CodexWorker, DEFAULT_MODE, DEFAULT_PROXY_URL, VALID_MODES, executable, listModels,
 } from '../lib/adapters/codex.js'
+import { resolveImageContent } from '../lib/index.js'
 import { OrchestratorDispatcher } from '../lib/orchestrator/dispatcher.js'
 import { SessionRegistry } from '../lib/orchestrator/session-registry.js'
 
@@ -213,4 +214,52 @@ test('失败通知和异常退出的 stderr 通过调度器透出', { timeout: 5
   await assert.rejects(run('fail', 'fail'), /模型拒绝执行[\s\S]*\[Codex stderr\][\s\S]*execution failed/)
   assert.equal((await dispatcher.inspect(identity)).lastStatus, 'failed')
   await assert.rejects(run('crash', 'crash'), /app-server 已退出（9）[\s\S]*\[Codex stderr\][\s\S]*process exited unexpectedly/)
+})
+
+test('Codex 模型宣告图片输入模态，并支持将 DSH ImageBlock 转为 localImage / data URL 转发', { timeout: 5000 }, async t => {
+  const models = await listModels({ command, proxyUrl: '' })
+  assert.ok(models.length > 0)
+  for (const item of models) {
+    assert.deepEqual(item.inputModalities, ['text', 'image'])
+  }
+
+  const { identity, run, wire } = await setup(t)
+  const localImg = join(identity.workspace, 'sample.png')
+  await writeFile(localImg, Buffer.from([137, 80, 78, 71]))
+
+  // 1) 优先使用宿主 imageHostPath 生成 localImage；2) 无本地路径时回退 readImage 生成 data URL；3) offloaded 降级为文本
+  const ctx = {
+    get(service) {
+      if (service !== 'attachments') return undefined
+      return {
+        imageHostPath(ref) {
+          return ref.attachmentId === 'sha256:local' ? localImg : undefined
+        },
+        async readImage(ref) {
+          return { data: Uint8Array.from([1, 2, 3]), attachment: { ...ref, mediaType: 'image/webp' } }
+        },
+      }
+    },
+  }
+  const resolved = await resolveImageContent(ctx, [
+    { type: 'text', text: '请看这两张图' },
+    { type: 'image', attachment: { attachmentId: 'sha256:local', mediaType: 'image/png', bytes: 4, width: 1, height: 1 } },
+    { type: 'image', attachment: { attachmentId: 'sha256:mem', mediaType: 'image/webp', bytes: 3, width: 1, height: 1 } },
+    { type: 'image', offloaded: true, attachment: { attachmentId: 'sha256:off', mediaType: 'image/png', bytes: 4, width: 1, height: 1 } },
+  ])
+  assert.deepEqual(resolved, [
+    { type: 'text', text: '请看这两张图' },
+    { type: 'localImage', path: localImg },
+    { type: 'image', url: 'data:image/webp;base64,AQID' },
+    { type: 'text', text: '[图片已按上下文上限省略]' },
+  ])
+
+  await run('img-turn', resolved)
+  const turnStart = (await wire()).find(row => row.method === 'turn/start')
+  assert.deepEqual(turnStart.params.input, [
+    { type: 'text', text: '请看这两张图' },
+    { type: 'localImage', path: localImg },
+    { type: 'image', url: 'data:image/webp;base64,AQID' },
+    { type: 'text', text: '[图片已按上下文上限省略]' },
+  ])
 })
