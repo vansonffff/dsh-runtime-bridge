@@ -4,6 +4,14 @@
 
 界面仍是 DSH 原生界面：不新增对话输入框按钮，不替换主界面，不另开网页。
 
+## 与 `dsh-workplace-pro` 的关系
+
+这两个插件**各自独立、按需安装**，同时安装时形成完整的多项目 × 多 Runtime 编排闭环：
+
+- **单独安装 `dsh-runtime-bridge`（本插件）**：将本机 AGY / Codex / WorkBuddy 接入 DSH 原生模型下拉框与原生子代理（`/agy`、`/codex`、`/workbuddy`），无需依赖项目工作台。
+- **单独安装 [`dsh-workplace-pro`](https://github.com/vansonffff/dsh-workplace-pro)**：提供多项目工作台、双列会话、跨会话交接、工作区组合、日历/滴答同步与多目录授权，直接使用 DSH 原生模型即可运行。
+- **同时安装两者**：`dsh-runtime-bridge` 负责底层 CLI 执行、模型发现、图片透传、`file://` 链接归一化与插件唤醒投递；`dsh-workplace-pro` 负责上层项目主会话（`/lead`）拆解、路由分流、编排批次、双 CLI 双向通信（`ask` / `reply` / `send`）、轻量 DAG 与人工决策门。
+
 ## 功能一览
 
 | 能力 | 说明 |
@@ -18,7 +26,10 @@
 | 跨 Runtime 自动交接 | 同一会话切换到另一路 Runtime 时，自动带上前序真实对话（最多 6 轮、约 4000 字），折叠思考区首行标注「承接前序 N 轮」 |
 | 闲置子进程回收 | 默认 15 分钟无活动即关闭常驻子进程释放内存，磁盘绑定保留，下次发消息自动恢复 |
 | 左栏 Runtime 图标 | 会话行显示最近一次助手回复来自哪路 CLI，切回 DSH 原生模型并收到回复后隐藏 |
-| 安全与审批 | 复用 DSH 审批弹窗，权限请求只接受一次性放行；审批详情附脱敏参数摘要；默认开启本地沙箱 |
+| Codex 图片输入 | 透出 Codex 模型的图片输入模态，优先将 DSH 图片附件转为 `localImage` 路径（无本地文件时回退 data URL）发送给 `codex app-server` |
+| AGY 文件链接归一化 | 输出桥接层对 `text` 流做跨 chunk 安全的 Markdown 链接归一化，自动将 AGY 输出的 `file://` 路径转为 DSH 原生可点击预览的裸路径并保留行号锚点 |
+| 插件编排唤醒投递 | 白名单放行 `plugin:dsh-workplace-pro` 唤醒消息并合并末轮连续 `inject + steer`（继续严格屏蔽 `dsh-mnemon` 等后台注入），支撑与 `dsh-workplace-pro` 的原生↔CLI 及 CLI↔CLI 双向通信 |
+| 安全与审批 | 复用 DSH 审批弹窗，权限请求只接受一次性放行；审批详情附脱敏参数摘要；默认开启本地沙箱；Codex 桥接 `mcpServer/elicitation/request` MCP 调用审批并过滤非真实目录的可写根 |
 | 旧接口兼容 | 保留 `runtime_dispatch` 工具、`/agy-status`、`/agy-new` 与 AGY 早期扁平配置字段 |
 
 ## 运行要求
@@ -121,4 +132,4 @@ pnpm pack     # 生成安装包
 
 `docs/` 保留了各阶段的执行路径、能力与证据、编排层设计计划；其中部分文档只覆盖 AGY 早期阶段，以当前代码与 `logs/dsh-runtime-bridge.md` 的记录为准。
 
-内部插件，未对外发布。
+以 MIT 许可发布。

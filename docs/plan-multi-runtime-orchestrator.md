@@ -12,7 +12,7 @@
 
 | 检查项 | 实测结果 | 架构影响 |
 |---|---|---|
-| **AGY CLI** | `/Users/vanson/.local/bin/agy`（1.5.21），ACP `session/new` / `session/resume` + `agy models` 已稳定运行 | 保留为 `AgyAdapter`，迁入统一适配器接口，零行为退化 |
+| **AGY CLI** | `~/.local/bin/agy`（1.5.21），ACP `session/new` / `session/resume` + `agy models` 已稳定运行 | 保留为 `AgyAdapter`，迁入统一适配器接口，零行为退化 |
 | **Codex CLI** | `/opt/homebrew/bin/codex`（`codex-cli 0.166.0`）；`codex app-server --stdio` JSON-RPC 握手秒回，支持 `model/list`（返回 `gpt-6.2-sol`、`gpt-6.2-astra` 等 8 项模型及 reasoning effort）与会话/审批协议 | `CodexAdapter` 走 `codex app-server --stdio`；默认代理 `http://127.0.0.1:7897` |
 | **WorkBuddy CLI** | `/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy`（`@genie/agent-cli 2.181.0`）；精简包 `codebuddy-lite-wb.mjs` 的 `--acp` 静默退出（exit 0），但 `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1` 下 `-p --input-format stream-json --output-format stream-json` 双向 JSONL 模式正常常驻，支持 `--resume`、`--append-system-prompt`、`--permission-mode`、`--add-dir`、`--model` | `WorkBuddyAdapter` 走 `stream-json` 双向协议（如配置指向独立完整版 `codebuddy` 且支持 `--acp`，可按能力探针扩展）；默认直连（代理为空） |
 | **左侧会话栏图标** | `DeepSeek Harness.app` `app.asar` 已确认存在官方槽位 **`sidebar.session.row.leading`**（直接接收 `{ sessionId }`），以及后端 **`ctx.sessionProjections`** 原生会话投影机制 | 图标完全走官方槽位 + 原生投影，**无需 DOM Adapter，不新增 HTTP 路由** |
@@ -153,4 +153,4 @@ dsh-runtime-bridge/
 - **主 Agent 执行与验收**：
   1. `pnpm pack` 生成 `0.1.0-dev.5` `.tgz`，核验包内文件清单与依赖树（无独立 `@deepseek-ai/*` 核心依赖）。
   2. 在隔离 Desktop profile 经官方安装入口验证：全新安装、从 `dev.4` 升级、冷启动、服务激活、配置保存后再次冷启动。
-  3. 更新 [logs/dsh-runtime-bridge.md](file:///Users/vanson/Documents/DSH/logs/dsh-runtime-bridge.md)、`docs/architecture.md`、`docs/capability-matrix.md`，列出需用户实机确认的清单。
+  3. 更新工作区开发日志、`docs/architecture.md`、`docs/capability-matrix.md`，列出需用户实机确认的清单。

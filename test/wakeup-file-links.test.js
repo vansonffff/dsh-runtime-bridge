@@ -45,12 +45,12 @@ function splits(text) {
 
 test('createFileLinkNormalizer 去掉 file:// 前缀并保留锚点、%20 与尖括号形式', () => {
   const cases = [
-    ['[草案](file:///Users/vanson/案件/答辩状.md)', '[草案](/Users/vanson/案件/答辩状.md)'],
-    ['[草案](file:///Users/vanson/案件/答辩状.md#L10-L20)', '[草案](/Users/vanson/案件/答辩状.md#L10-L20)'],
-    ['[草案](file:///Users/vanson/My%20Case/答辩状.md#L10)', '[草案](/Users/vanson/My%20Case/答辩状.md#L10)'],
-    ['[草案](<file:///Users/vanson/My%20Case/答辩状.md>)', '[草案](</Users/vanson/My%20Case/答辩状.md>)'],
-    ['[草案](file:///C:/Users/vanson/case.md)', '[草案](C:/Users/vanson/case.md)'],
-    ['[草案](<file:///C:/Users/vanson/case.md#L3>)', '[草案](<C:/Users/vanson/case.md#L3>)'],
+    ['[草案](file:///Users/demo/案件/答辩状.md)', '[草案](/Users/demo/案件/答辩状.md)'],
+    ['[草案](file:///Users/demo/案件/答辩状.md#L10-L20)', '[草案](/Users/demo/案件/答辩状.md#L10-L20)'],
+    ['[草案](file:///Users/demo/My%20Case/答辩状.md#L10)', '[草案](/Users/demo/My%20Case/答辩状.md#L10)'],
+    ['[草案](<file:///Users/demo/My%20Case/答辩状.md>)', '[草案](</Users/demo/My%20Case/答辩状.md>)'],
+    ['[草案](file:///C:/Users/demo/case.md)', '[草案](C:/Users/demo/case.md)'],
+    ['[草案](<file:///C:/Users/demo/case.md#L3>)', '[草案](<C:/Users/demo/case.md#L3>)'],
     ['见 [a](file:///x.md) 与 [b](<file:///D:/y.md#L1>)', '见 [a](/x.md) 与 [b](<D:/y.md#L1>)'],
     // 负向对照：其它协议与普通正文不改写
     ['[外链](https://example.com/a.md)', '[外链](https://example.com/a.md)'],
@@ -68,7 +68,7 @@ test('createFileLinkNormalizer 去掉 file:// 前缀并保留锚点、%20 与尖
 
 test('createFileLinkNormalizer 在任意 chunk 边界下输出与整段一致', () => {
   const sources = [
-    '结论：[答辩状](file:///Users/vanson/My%20Case/答辩状.md#L10-L20)\n',
+    '结论：[答辩状](file:///Users/demo/My%20Case/答辩状.md#L10-L20)\n',
     '两处引用 [a](<file:///C:/case/a.md>) 与 [b](file:///D:/case/b.md#L7) 请对照。',
     '无链接段落，仅 file:/// 字样与 https://example.com 对照。',
     '[a](file:///x.md)[b](<file:///y.md>)[c](https://z.com)',
@@ -89,8 +89,8 @@ test('createFileLinkNormalizer 在任意 chunk 边界下输出与整段一致', 
 })
 
 test('blocks() 流式归一化 text 块且拼接结果与整段完全一致', async () => {
-  const source = '已完成审查：[审查表](file:///Users/vanson/My%20Case/审查表.md#L10-L20) 与 [附件](<file:///C:/case/附件清单.md>) 请复核。'
-  const expected = '已完成审查：[审查表](/Users/vanson/My%20Case/审查表.md#L10-L20) 与 [附件](<C:/case/附件清单.md>) 请复核。'
+  const source = '已完成审查：[审查表](file:///Users/demo/My%20Case/审查表.md#L10-L20) 与 [附件](<file:///C:/case/附件清单.md>) 请复核。'
+  const expected = '已完成审查：[审查表](/Users/demo/My%20Case/审查表.md#L10-L20) 与 [附件](<C:/case/附件清单.md>) 请复核。'
   for (const parts of splits(source)) {
     const { text, blockText } = collect(await Array.fromAsync(streamText(parts)))
     assert.equal(text, expected, JSON.stringify(parts))
