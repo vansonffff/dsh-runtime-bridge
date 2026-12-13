@@ -8,9 +8,12 @@ function checkManifest(pkg) {
     name === '@deepseek-ai/cordis' ||
     name === '@deepseek-ai/schemastery')
   assert.deepEqual(hostPackages, [], '安装包引入宿主核心')
-  assert.equal(pkg.peerDependencies['@deepseek-ai/dsh-llm'], '>=0.2.2-rc.5 <0.3.0-0')
+  assert.equal(pkg.dsh.compatibility.dsh, '0.3.0-rc.1')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.2.0')
+  assert.equal(pkg.peerDependenciesMeta['@deepseek-ai/cordis'].optional, true)
+  assert.equal(pkg.peerDependencies['@deepseek-ai/dsh-llm'], '0.3.0-rc.1')
   assert.equal(pkg.peerDependenciesMeta['@deepseek-ai/dsh-llm'].optional, true)
-  assert.equal(pkg.peerDependencies['@deepseek-ai/schemastery'], '~3.19.0')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/schemastery'], '~3.20.0')
   assert.equal(pkg.peerDependenciesMeta['@deepseek-ai/schemastery'].optional, true)
 }
 
