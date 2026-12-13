@@ -107,9 +107,11 @@ function textOf(node) {
 }
 
 test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，卸载后清理', async () => {
-  assert.equal(pkg.version, '0.1.0-dev.12')
+  assert.equal(pkg.version, '0.1.0-rc.1')
   assert.equal(Object.hasOwn(pkg.dsh.client, 'immediately'), false)
-  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session'))
+  for (const dependency of ['dsh-api-remotes', 'dsh-client-ui-session', 'dsh-client-ui-workspace']) {
+    assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/' + dependency))
+  }
   const source = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
   const { react, mount } = hooks()
   let module
@@ -140,15 +142,15 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
     effect: start => effects.push(start()),
     inject(names, callback) {
       const key = [...names].join(',')
-      assert.ok(key === 'remote,remote.session' || key === 'sessions', '意外的子注入：' + key)
+      assert.ok(key === 'remote,remote.models' || key === 'sessions', '意外的子注入：' + key)
       nested.push([key, callback])
     },
   }
   plugin.apply(context)
   const nestedMap = new Map(nested)
-  assert.ok(nestedMap.has('remote,remote.session') && nestedMap.has('sessions'))
-  // 模型目录必须经声明过的 `remote.session` 服务读取；未声明时 Cordis 会拒绝
-  // 该属性（cannot get property "remote.session" without inject）。
+  assert.ok(nestedMap.has('remote,remote.models') && nestedMap.has('sessions'))
+  // 模型目录必须经声明过的 `remote.models` 服务读取；未声明时 Cordis 会拒绝
+  // 该属性（cannot get property "remote.models" without inject）。
   assert.equal(nestedMap.has('remote'), false)
   let catalogCalls = 0
   const forwarded = new Map()
@@ -157,8 +159,8 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
       forwarded.set(name, handler)
       return () => forwarded.delete(name)
     },
-    session: {
-      async modelCatalog() {
+    models: {
+      async catalog() {
         catalogCalls += 1
         return {
           ok: true,
@@ -198,7 +200,7 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
       },
     },
   }
-  nestedMap.get('remote,remote.session')({ ...context, remote })
+  nestedMap.get('remote,remote.models')({ ...context, remote })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(catalogCalls, 1)
   assert.ok(forwarded.has('llm/adapters-updated'))
@@ -210,6 +212,9 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.equal(textOf(page).includes('modelsUnavailable'), false)
   // 宿主方向的变化事件应触发重新拉取，而不是停留在启动时的缓存。
   forwarded.get('llm/adapters-updated')()
+  forwarded.get('llm/models-updated')('agy-runtime')
+  forwarded.get('llm/models-updated')('codex-runtime')
+  forwarded.get('settings/document-updated')()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(catalogCalls, 2)
   page = config.render({})
@@ -425,20 +430,20 @@ test('模型目录失败时提示手动刷新，恢复后按运行时列出模�
     locale: { bind: () => key => key, register: () => () => {} },
     effect: start => effects.push(start()),
     inject: (names, callback) => {
-      if (!names.includes('remote.session')) return
+      if (!names.includes('remote.models')) return
       scoped = { names: [...names], callback }
     },
   }
   plugin.apply(context)
-  // 回归点：目录必须来自声明过的 `remote.session`，不能只注入 `remote`。
-  assert.deepEqual(scoped.names, ['remote', 'remote.session'])
+  // 回归点：目录必须来自声明过的 `remote.models`，不能只注入 `remote`。
+  assert.deepEqual(scoped.names, ['remote', 'remote.models'])
 
   let fail = true
   const remote = {
     $on: () => () => {},
-    session: {
-      async modelCatalog() {
-        if (fail) throw new Error('gateway/forbidden: session/modelCatalog')
+    models: {
+      async catalog() {
+        if (fail) throw new Error('gateway/forbidden: models/catalog')
         return {
           ok: true,
           value: {

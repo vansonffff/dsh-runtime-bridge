@@ -503,6 +503,91 @@ test('由真实 Cordis 和 LlmRuntime 加载三路桥接，委派、隔离、热
   assert.equal(tools.size + projections.size + commands.size + providers.size, 0)
 })
 
+test('Cordis 4.2 聚合刷新监听错误，三路各通知一次且热更新继续', { timeout: 5000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'runtime-bridge-model-updates-')))
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = root
+  const ctx = new Context()
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    await rm(root, { recursive: true, force: true })
+  })
+  await ctx.plugin(LlmRuntime)
+  ctx.provide('agents', new Map())
+  ctx.provide('workingDirectory', {})
+  const updates = []
+  const error = new Error('fixture: model observer failed')
+  ctx.on('llm/models-updated', () => { throw error })
+  ctx.on('llm/models-updated', provider => { updates.push(provider) })
+  const fiber = await ctx.plugin(bridge, Object.fromEntries(
+    ['agy', 'codex', 'workbuddy'].map(runtime => [runtime, { command: fixture(runtime) }]),
+  ))
+  const providers = ['agy-runtime', 'codex-runtime', 'workbuddy-runtime']
+  await Promise.all(providers.map(provider => ctx.llm.listModels(provider)))
+  assert.deepEqual(updates.splice(0).sort(), providers)
+
+  const config = fiber.effectiveConfig
+  const write = Symbol.for('cosmokit.volatile.write')
+  config.agy.enabled[write](false)
+  config.codex.enabled[write](false)
+  config.workbuddy.enabled[write](false)
+  assert.doesNotThrow(() => fiber.ctx.emit('loader/volatile-update', [
+    ['agy', 'enabled'], ['codex', 'enabled'], ['workbuddy', 'enabled'], ['sharedSkillsMode'],
+  ]))
+  assert.deepEqual(updates, providers)
+  assert.deepEqual(await Promise.all(providers.map(provider => ctx.llm.listModels(provider))), [[], [], []])
+  assert.equal(updates.length, 3)
+
+  const aggregateLogs = ctx.logger.buffer.flatMap(record => record.args.filter(arg => arg instanceof AggregateError))
+  assert.equal(aggregateLogs.length, 6)
+  assert.ok(aggregateLogs.every(logged => logged.errors.length === 1 && logged.errors[0] === error))
+})
+
+test('保存配置后重新创建宿主，保持所选 CLI 模型和关闭的共享项', { timeout: 5000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'runtime-bridge-saved-config-')))
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = root
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    await rm(root, { recursive: true, force: true })
+  })
+  const configPath = join(root, 'fixture-config.json')
+  const config = Object.fromEntries(['agy', 'codex', 'workbuddy'].map(runtime => [runtime, { command: fixture(runtime) }]))
+  const generation = async (rawConfig, action) => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(LlmRuntime)
+      ctx.provide('agents', new Map())
+      ctx.provide('workingDirectory', {})
+      const fiber = await ctx.plugin(bridge, rawConfig)
+      return await action(ctx.llm, fiber.effectiveConfig)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }
+  await generation(config, async llm => {
+    assert.equal((await llm.resolveModelInfo('codex-runtime', 'fixture-astra')).name, 'Fixture Astra')
+    await writeFile(configPath, JSON.stringify({
+      ...config,
+      codex: { ...config.codex, subagentModel: 'fixture-astra', subagentEffort: 'high' },
+      sharedSkillsMode: 'off', mcpHubUrl: '',
+    }))
+  })
+  await generation(JSON.parse(await readFile(configPath, 'utf8')), async (llm, config) => {
+    assert.equal(config.codex.subagentModel.get(), 'fixture-astra')
+    assert.equal(config.codex.subagentEffort.get(), 'high')
+    assert.equal(config.sharedSkillsMode.get(), 'off')
+    assert.equal(config.mcpHubUrl.get(), '')
+    const groups = await Promise.all(['agy', 'codex', 'workbuddy'].map(runtime => llm.listModels(runtime + '-runtime')))
+    assert.deepEqual(groups.map(group => group.map(model => model.id)), [
+      ['fixture', 'fixture-chat'], ['fixture-sol', 'fixture-astra'], ['fixture-one', 'custom-local:vendor/two'],
+    ])
+  })
+})
+
 test('已有 AGY Provider 与命令时保留原注册，其他子代理及命令继续加载', async t => {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
