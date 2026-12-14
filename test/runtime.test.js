@@ -24,6 +24,10 @@ test('selectLatestUserMessage 跳过上下文注入消息锁定真实用户提�
 
 test('代理环境变量构建与清空直连行为', () => {
   const prev = process.env.HTTPS_PROXY
+  const prevNoProxy = process.env.NO_PROXY
+  const prevNoProxyLower = process.env.no_proxy
+  delete process.env.NO_PROXY
+  delete process.env.no_proxy
   process.env.HTTPS_PROXY = 'http://127.0.0.1:9999'
   try {
     const withExplicit = environment({ proxyUrl: 'http://127.0.0.1:7897' })
@@ -42,6 +46,10 @@ test('代理环境变量构建与清空直连行为', () => {
   } finally {
     if (prev === undefined) delete process.env.HTTPS_PROXY
     else process.env.HTTPS_PROXY = prev
+    if (prevNoProxy === undefined) delete process.env.NO_PROXY
+    else process.env.NO_PROXY = prevNoProxy
+    if (prevNoProxyLower === undefined) delete process.env.no_proxy
+    else process.env.no_proxy = prevNoProxyLower
   }
 })
 

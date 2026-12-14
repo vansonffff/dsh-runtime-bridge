@@ -107,7 +107,7 @@ function textOf(node) {
 }
 
 test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，卸载后清理', async () => {
-  assert.equal(pkg.version, '0.1.0-rc.1')
+  assert.equal(pkg.version, '0.1.0-rc.2')
   assert.equal(Object.hasOwn(pkg.dsh.client, 'immediately'), false)
   for (const dependency of ['dsh-api-remotes', 'dsh-client-ui-session', 'dsh-client-ui-workspace']) {
     assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/' + dependency))

@@ -35,7 +35,7 @@
 ## 运行要求
 
 - macOS。当前验证环境为 macOS arm64 + DSH Desktop。
-- DSH Desktop `0.3.0-rc.1`。使用 Desktop `0.2.2-rc.5` 时，请安装 Runtime Bridge `0.1.0-dev.12`。
+- DSH Desktop `>=0.3.0-rc.1 <0.4.0`（接受任意 0.3.x，兼容 `0.3.0-rc.1` / `0.3.0-rc.2`）。使用 Desktop `0.2.2-rc.5` 时，请安装 Runtime Bridge `0.1.0-dev.12`。
 - 三路 CLI 各自安装并完成登录；只用其中一路时，只配置那一路即可。
   - AGY：`agy`（开发时实测 `1.5.21`）。
   - Codex：`codex`（开发时实测 `codex-cli 0.166.0`）。
