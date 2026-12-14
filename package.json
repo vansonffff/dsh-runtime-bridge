@@ -28,7 +28,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.4.0",
     "@deepseek-ai/schemastery": "~3.20.0"
   },
   "peerDependenciesMeta": {
@@ -58,7 +58,7 @@
       ]
     },
     "compatibility": {
-      "dsh": "0.3.0-rc.1"
+      "dsh": ">=0.3.0-rc.1 <0.4.0"
     }
   },
   "devDependencies": {
