@@ -60,6 +60,7 @@ test('Cordis 插件入口保留 AGY 模型、审批、会话命令与卸载行�
   const approvals = []
   ctx.provide('agents', new Map([[agent.session.id, agent]]))
   ctx.provide('workingDirectory', { ensure: async () => root })
+  ctx.provide('typert', {})
   ctx.provide('commands', {
     register(command) {
       commands.set(command.name, command.handler)

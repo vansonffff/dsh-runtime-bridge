@@ -1,6 +1,6 @@
 {
   "name": "dsh-runtime-bridge",
-  "version": "0.1.0-rc.2",
+  "version": "0.2.0-dev.1",
   "description": "DSH 多 CLI Runtime 统一编排层：AGY / Codex / WorkBuddy",
   "type": "module",
   "license": "MIT",
@@ -11,13 +11,17 @@
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./icon": "./icon.svg",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./typert": "./typert.host.js",
+    "./remote-client": "./typert.remote-client.js"
   },
   "files": [
     "lib",
     "cordis.patch.yml",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "typert.host.js",
+    "typert.remote-client.js"
   ],
   "scripts": {
     "test": "node --test test/*.test.js"
@@ -29,7 +33,8 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
     "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/schemastery": "~3.20.0"
+    "@deepseek-ai/schemastery": "~3.20.0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <0.4.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -39,6 +44,9 @@
       "optional": true
     },
     "@deepseek-ai/schemastery": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
       "optional": true
     }
   },
@@ -66,6 +74,7 @@
     "@deepseek-ai/dsh-error": "0.3.0-rc.1",
     "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
     "@deepseek-ai/schemastery": "3.20.0",
-    "jsdom": "30.0.1"
+    "jsdom": "30.0.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1"
   }
 }

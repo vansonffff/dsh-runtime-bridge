@@ -107,7 +107,7 @@ function textOf(node) {
 }
 
 test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，卸载后清理', async () => {
-  assert.equal(pkg.version, '0.1.0-rc.2')
+  assert.equal(pkg.version, '0.2.0-dev.1')
   assert.equal(Object.hasOwn(pkg.dsh.client, 'immediately'), false)
   for (const dependency of ['dsh-api-remotes', 'dsh-client-ui-session', 'dsh-client-ui-workspace']) {
     assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/' + dependency))
@@ -142,7 +142,11 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
     effect: start => effects.push(start()),
     inject(names, callback) {
       const key = [...names].join(',')
-      assert.ok(key === 'remote,remote.models' || key === 'sessions', '意外的子注入：' + key)
+      assert.ok([
+        'remote,remote.models', 'remote', 'sessions',
+        'slots,remote,remote.runtimeBridge',
+        'slots,modelDirectories,remote,remote.runtimeBridge',
+      ].includes(key), '意外的子注入：' + key)
       nested.push([key, callback])
     },
   }
@@ -151,7 +155,8 @@ test('ModuleLoader 设置页独立挂载，会话服务就绪后订阅标记，�
   assert.ok(nestedMap.has('remote,remote.models') && nestedMap.has('sessions'))
   // 模型目录必须经声明过的 `remote.models` 服务读取；未声明时 Cordis 会拒绝
   // 该属性（cannot get property "remote.models" without inject）。
-  assert.equal(nestedMap.has('remote'), false)
+  // remote 单独注入只用于 `$mount(TYPERT_REMOTE)`；目录读取仍必须声明 `remote.models`。
+  assert.equal(nestedMap.has('remote'), true)
   let catalogCalls = 0
   const forwarded = new Map()
   const remote = {

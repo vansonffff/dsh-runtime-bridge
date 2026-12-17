@@ -7,7 +7,7 @@ import { inject, name } from 'dsh-runtime-bridge'
 
 test('包入口沿用宿主服务，所有宿主依赖保持可选 peer 或开发依赖', () => {
   assert.equal(name, pkg.name)
-  assert.deepEqual(inject, ['llm', 'agents', 'workingDirectory'])
+  assert.deepEqual(inject, ['llm', 'agents', 'workingDirectory', 'typert'])
   for (const name of Object.keys(pkg.dependencies ?? {})) {
     assert.equal(name.startsWith('@deepseek-ai/'), false, `${name} 应由宿主提供`)
   }
@@ -15,6 +15,10 @@ test('包入口沿用宿主服务，所有宿主依赖保持可选 peer 或开�
     assert.equal(pkg.peerDependenciesMeta[name]?.optional, true)
   }
   assert.ok(pkg.files.includes('lib'), '打包入口应包含 orchestrator 和 adapters')
+  assert.equal(pkg.exports['./typert'], './typert.host.js')
+  assert.equal(pkg.exports['./remote-client'], './typert.remote-client.js')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/dsh-typert-protocol'], '>=0.3.0-rc.1 <0.4.0')
+  assert.ok(pkg.files.includes('typert.host.js') && pkg.files.includes('typert.remote-client.js'))
 })
 
 test('阶段 1 保留 Desktop 配置模块的 ModuleLoader 入口', async () => {
