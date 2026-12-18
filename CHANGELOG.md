@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.2.0-rc.1（2026-12-18）
+
+RC / 试用，非稳定版。基于 `0.2.0-dev.1` 开发快照发布，包含三路 CLI 剩余额度查询、Typert Remote `runtimeBridge`、防透浮层与设置卡。
+
 ## 0.2.0-dev.1（开发版，2026-12-17）
 
 - 新增三路 CLI 剩余额度查询：AGY `agy usage --json`、Codex `account/rateLimits/read` + `account/rateLimits/updated` 通知、WorkBuddy `unsupported` 诚实降级（不逆向私有凭据）。
