@@ -270,68 +270,54 @@ test('Typert Remote 通过 inject 声明挂载；额度样式带归属并在卸�
 
   boot.runScoped(panelDeps)
   boot.runScoped(badgeDeps)
-  assert.ok(boot.registrations.has('conversation.session.panel.section'))
+  assert.equal(boot.registrations.has('conversation.session.panel.section'), false, '不再在右上角会话面板单独注册 CLI 额度分栏')
   assert.ok(boot.registrations.has('settings.models.footer'))
   assert.ok(boot.registrations.has('conversation.input.right'))
+  assert.equal(boot.injectedSlots.includes('conversation.session.panel.section'), false)
   assert.equal(boot.injectedSlots.includes('conversation.session.panel.section.actions'), false)
 
   const style = document.head.querySelector('style[data-plugin-css="dsh-runtime-bridge.quota"]')
   assert.ok(style, '额度样式已注入')
   assert.equal(style.getAttribute('data-plugin'), 'dsh-runtime-bridge')
   assert.match(style.textContent, /dsh-rb-quota-badge/)
-  assert.match(style.textContent, /2147483000|dsh-rb-quota-popover/)
+  assert.match(style.textContent, /dsh-rb-quota-popover/)
+  assert.match(style.textContent, /\.dsh-rb-quota-popover\s*\{[^}]*background:var\(--dsw-alias-bg-layer-1,#ffffff\)/)
+  assert.doesNotMatch(style.textContent, /--dsw-menu-surface-fill/, '浮层不得使用半透明 --dsw-menu-surface-fill')
+  assert.match(style.textContent, /\.dsh-rb-quota-popover\s*\{[^}]*width:304px[^}]*z-index:1000|\.dsh-rb-quota-popover\s*\{[^}]*z-index:1000[^}]*width:304px/)
+  assert.match(style.textContent, /\.dsh-rb-quota-window-label\s*\{[^}]*text-overflow:ellipsis/)
 
   await boot.dispose()
   assert.equal(document.head.querySelector('style[data-plugin-css="dsh-runtime-bridge.quota"]'), null, '卸载时移除归属样式')
   assert.equal(boot.unmounted.length, 1, '$mount 返回的 disposer 被调用')
 })
 
-test('会话面板「CLI 额度」分栏：全停用时隐藏，点击展开明细并强制刷新', async () => {
+test('不再单独占领会话面板分栏；设置 → 模型卡片同步展示 5h 与周额度', async () => {
   const boot = createBoot()
   boot.runScoped('remote')
   await tick()
   boot.runScoped('slots,remote,remote.runtimeBridge')
-  boot.setResponder(async () => ({ ok: true, value: [
-    quotaSnapshot('agy', 78), quotaSnapshot('codex', 90), quotaSnapshot('workbuddy', 0, 'unsupported'),
-  ] }))
-  const section = boot.registrations.get('conversation.session.panel.section')
-  assert.equal(section.options.id, 'dsh-runtime-bridge.quota')
-  assert.equal(section.options.order, 30)
-  assert.equal(section.options.label(), 'CLI 额度')
+  assert.equal(boot.registrations.has('conversation.session.panel.section'), false)
 
+  const registration = boot.registrations.get('settings.models.footer')
+  boot.setResponder(async () => ({ ok: true, value: [
+    {
+      runtimeId: 'agy', status: 'ok', stale: false,
+      windows: [
+        { id: 'g-5h', label: 'Gemini Models · 5 小时窗口', remainingPercent: 100, usedPercent: 0, resetsAtMs: Date.now() + 3_600_000, windowDurationMins: 300 },
+        { id: 'g-week', label: 'Gemini Models · 每周额度', remainingPercent: 45, usedPercent: 55, resetsAtMs: Date.now() + 86_400_000, windowDurationMins: 10080 },
+      ],
+    },
+    quotaSnapshot('codex', 90),
+    quotaSnapshot('workbuddy', 0, 'unsupported'),
+  ] }))
   const instance = boot.createInstance()
-  const wrapperTree = section.component({ sessionId: 's1' })
-  let tree = instance.render(wrapperTree.type, wrapperTree.props)
+  const element = registration.component({})
+  let tree = instance.render(element.type, element.props)
   await tick()
-  tree = instance.rerender(wrapperTree.type)
-  const text = textOf(tree)
-  assert.match(text, /AGY CLI/)
-  assert.match(text, /Codex CLI/)
-  assert.match(text, /CLI 暂未开放查询/)
-  assert.match(text, /5h 78%/)
-  const rows = findAll(tree, node => node.props && node.props['data-session-panel-row'] !== undefined)
-  assert.equal(rows.length, 3, '三路已启用 CLI 各占一行，复用宿主的 data-session-panel-row')
-
-  const before = boot.remoteCalls.length
-  const body = findAll(tree, node => node.type === 'button' && String(node.props['aria-label'] ?? '').includes('AGY CLI'))[0]
-  body.props.onClick()
-  await tick()
-  tree = instance.rerender(wrapperTree.type)
-  assert.ok(boot.remoteCalls.slice(before).some(call => call.forceRefresh === true), '点击单行触发强制刷新')
-  assert.ok(textOf(tree).includes('Gemini') || findAll(tree, node => node.props && node.props['data-runtime-quota-detail'] === 'agy').length === 1)
-
-  // 全部 disabled → 分栏组件返回 null（面板整栏标题自动隐藏）。
-  boot.setResponder(async () => ({ ok: true, value: [
-    quotaSnapshot('agy', 0, 'disabled'), quotaSnapshot('codex', 0, 'disabled'), quotaSnapshot('workbuddy', 0, 'disabled'),
-  ] }))
-  const disabledInstance = boot.createInstance()
-  disabledInstance.render(wrapperTree.type, wrapperTree.props)
-  await tick()
-  const afterDisabled = disabledInstance.rerender(wrapperTree.type)
-  assert.equal(afterDisabled, null)
-
+  tree = instance.rerender(element.type)
+  const agyValue = findAll(tree, node => node.props && node.props['data-runtime-quota-card-row'] === 'agy')
+  assert.match(textOf(agyValue), /5h 100% \/ 周 45%/)
   instance.dispose()
-  disabledInstance.dispose()
 })
 
 test('输入框圆环徽章：按当前模型 provider 显隐；非 CLI 模型零请求，切换后自动停轮询', async () => {
@@ -376,6 +362,20 @@ test('输入框圆环徽章：按当前模型 provider 显隐；非 CLI 模型�
   tree = instance.rerender(component)
   assert.equal(findAll(tree, node => node.props?.className === 'dsh-rb-quota-popover').length, 1)
   assert.match(textOf(tree), /立即刷新/)
+
+  // 按 Escape 关闭固定展开的浮层。
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }))
+  tree = instance.rerender(component)
+  assert.equal(findAll(tree, node => node.props?.className === 'dsh-rb-quota-popover').length, 0, '按 Escape 关闭固定浮层')
+
+  // 重新点击固定展开，触发外部 pointerdown 也应关闭浮层。
+  const badgeButtonAgain = findAll(tree, node => node.type === 'button' && String(node.props.className).includes('dsh-rb-quota-badge'))[0]
+  badgeButtonAgain.props.onClick()
+  tree = instance.rerender(component)
+  assert.equal(findAll(tree, node => node.props?.className === 'dsh-rb-quota-popover').length, 1)
+  document.dispatchEvent(new window.Event('pointerdown'))
+  tree = instance.rerender(component)
+  assert.equal(findAll(tree, node => node.props?.className === 'dsh-rb-quota-popover').length, 0, '点击外部关闭固定浮层')
 
   // 切回原生模型 → 不再显示，也不再发起任何额度请求。
   directory.publish({ status: 'ready', current: { provider: 'kimi-coding', model: 'kimi-k2' } })
