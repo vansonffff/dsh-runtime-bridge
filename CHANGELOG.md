@@ -1,5 +1,9 @@
 # 更新日志
 
+## 0.2.0-rc.1（2026-12-18）
+
+RC / 试用，非稳定版。基于 `0.2.0-dev.1`（`ee8f045`）发布快照（分支 `release/v0.2.0-rc.1`，提交 `92796a7`），包含三路 CLI 剩余额度查询、Typert Remote `runtimeBridge`、输入框实底防透浮层（支持按 `Escape` / 点击外部关闭）、设置页双窗口合并卡与 `/runtime-quota` 命令，并为 `dsh-workplace-pro` 会话面板行内提供轻量 `5h · 周` 余量。
+
 ## 0.2.0-dev.1（开发版，2026-12-17）
 
 - 新增三路 CLI 剩余额度查询：AGY `agy usage --json`、Codex `account/rateLimits/read` + `account/rateLimits/updated` 通知、WorkBuddy `unsupported` 诚实降级（不逆向私有凭据）。
